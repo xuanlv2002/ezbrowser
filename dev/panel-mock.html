@@ -142,7 +142,8 @@
   .box:focus-within { border-color: color-mix(in srgb, var(--fg) 22%, var(--line)); box-shadow: 0 0 0 3px var(--sel-bg); }
   textarea {
     flex: 1; border: none; outline: none; resize: none; background: transparent;
-    font: 13px/22px var(--font-ui); color: var(--fg); height: 22px; max-height: 160px;
+    /* 与发送按钮同高（30px）：上下各 4px 内边距 + 22px 行高，单行时文字垂直居中 */
+    font: 13px/22px var(--font-ui); color: var(--fg); height: 30px; padding: 4px 0; max-height: 160px;
   }
   textarea::placeholder { color: var(--faint); }
   .send {

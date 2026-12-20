@@ -12,6 +12,7 @@
 - 新增讲解图：`docs/assets/agent-loop.svg`（runTurn 循环）、`docs/assets/guide-lifecycle.svg`（guide 步骤线生命周期）、`docs/assets/tools-map.svg`（工具地图）；`docs/ARCHITECTURE.md` 里的 ASCII 代码块换成图片 + 详细表格（Agent 循环逐步说明、工具清单参数/返回）。
 
 ### 修复
+- 侧边栏输入框单行时文字不居中：textarea 高度从 22px 改为 30px（与发送按钮同高，上下各 4px 内边距 + 22px 行高），`fitInput` 的最小高度同步改为 30。
 - 切 tab 的停止判定：> 用户切到其它 tab 立刻停止；但「引导点击按钮打开新标签页并切过去」不误停。
   - `overlay.js`：没看到点击就变后台（`visibilitychange` 时 `via` 为空）→ 返回 `clicked:false`、`via:''`，不再冒充「点了按钮」；sidepanel 见到 `hidden && !clicked` 直接 `stopTurn`。
   - 接管收紧：只有这一步 `clicked` 才认领新标签页；新标签页须为这次 guide 调用期间由原 tab 打开（`openerTabId === 原 tab`，或无 opener 的同窗口新建）。

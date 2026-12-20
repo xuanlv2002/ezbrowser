@@ -883,7 +883,8 @@
 
   function fitInput() {
     input.style.height = 'auto';
-    input.style.height = (input.value ? Math.min(160, Math.max(22, input.scrollHeight)) : 22) + 'px';
+    // 最小 30px：与发送按钮同高，单行时文字在输入框里垂直居中
+    input.style.height = (input.value ? Math.min(160, Math.max(30, input.scrollHeight)) : 30) + 'px';
   }
 
   // ── 设置 ──
