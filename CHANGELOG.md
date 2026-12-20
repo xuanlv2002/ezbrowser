@@ -11,6 +11,7 @@
   - `manual:true` 手动型：上传/选文件等用户自己操作的步骤，不代点，用户操作完点确认（`input[type=file]` 等自动按 manual 处理）；
   - 带 `button` 的点击型：共享点击 + 自动观察页面变化（DOM 变动 / URL 跳转）；
   - 无按钮：纯展示，画完即返回。
+- **`ui_click(selector)` 直接点（仅纯界面操作）**：展开/折叠、打开下拉菜单、切 tab 等——内容折叠或被弹层挡住时由 AI 直接展开，再用 list_elements / highlight / guide 去指；表单提交/重置按钮、会跳转的链接、文件选择框、文字像提交/保存/删除/支付/发送/登录/上传/确认的元素会被拒（改用 guide）。
 - **蒙版层** `src/content/overlay.js`：busy 遮罩、聚光挖洞、标签/按钮自动避让视口边缘、逐帧跟随目标元素、点空白处按钮抖动提醒、右上角「退出引导」按钮（点击即停止本轮并在对话记录插入 `<end_reason>`）。
 - **全屏标注层** `src/content/mask.js`：透明 canvas，`highlight` / `arrow` / `label` / `zoom` / `scroll_to` / `clear_marks` / `undo_mark`；选择器锚定 DOM 元素、实时测量矩形、滚动/重排自动重绘。
 - **页面感知**：每次发消息前自动插入 `<agent_status>`（标题 / URL / 视口 / 视口内可交互元素紧凑索引）；`list_elements` 只列视口内可见元素；`read_text`、`take_screenshot`。

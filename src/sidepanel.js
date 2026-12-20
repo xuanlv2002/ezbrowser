@@ -35,7 +35,7 @@
   var settingsBox = document.getElementById('settings');
 
   var TOOL_LABEL = {
-    guide: 'guide', list_elements: 'list_elements', read_text: 'read_text', highlight: 'highlight', arrow: 'arrow', label: 'label',
+    guide: 'guide', ui_click: 'ui_click', list_elements: 'list_elements', read_text: 'read_text', highlight: 'highlight', arrow: 'arrow', label: 'label',
     zoom: 'zoom', scroll_to: 'scroll_to', clear_marks: 'clear_marks', undo_mark: 'undo_mark', take_screenshot: 'take_screenshot',
   };
 
@@ -191,7 +191,7 @@
     }
     if (name === 'arrow') return (a.from || '?') + ' → ' + (a.to || '?');
     if (name === 'label') return (a.selector || '?') + ' 「' + clip(a.text, 14) + '」';
-    if (name === 'highlight' || name === 'zoom' || name === 'scroll_to' || name === 'read_text') return a.selector || '';
+    if (name === 'highlight' || name === 'zoom' || name === 'scroll_to' || name === 'read_text' || name === 'ui_click') return a.selector || '';
     if (name === 'list_elements') return a.filter ? 'filter=' + a.filter : '';
     return JSON.stringify(a);
   }
@@ -525,7 +525,8 @@
       '   - 每步最多一个按钮。某一步失败（找不到元素）或被打断，执行器会中断这条步骤线并把已执行的结果回给你。',
       '   - 有的按钮点击会「打开新标签页」（target=_blank / window.open）：原页面会变后台，这一步以 hidden:true 结束，后面的步骤不再执行。系统会自动接管新标签页，把结果换成 { openedTab: true, url, title } 回传，并补一条新标签页的 <agent_status>（同一个会话，历史不变）——你直接在新标签页上继续规划。',
       '   - 执行期间页面被蒙版锁住，用户只能点你高亮的洞/按钮；点了蒙版空白处按钮会抖一下提醒。',
-      '3. 补充工具：highlight / arrow / label / zoom 画静态标注，scroll_to 滚动，read_text 读文本，take_screenshot 再看一眼。',
+      '   - ui_click 是「AI 直接点」：只用于纯界面操作（展开/折叠、打开下拉、切 tab/选项面板、点「更多/查看全部」）——内容折叠着或被弹出层挡着时先用 ui_click 展开，才能用 list_elements / highlight / guide 去指它。不提交表单、不跳转页面、不碰 POST/写接口；提交/保存/删除/支付/发送/登录/上传/确认这类操作一律用 guide 让用户点。被拒绝的元素（表单提交按钮、会跳转的链接、文件选择框、文字像提交/删除之类）会返回 ok:false，看到拒绝就改用 guide。',
+      '3. 补充工具：highlight / arrow / label / zoom 画静态标注，scroll_to 滚动，read_text 读文本，take_screenshot 再看一眼，ui_click 展开/折叠等纯界面操作。',
       '4. 标注文字简短（≤16 字）。每轮结束时用 1~3 句话告诉用户现在在做什么，用用户的语言。',
       '5. 颜色：red orange yellow green blue purple pink white black；anim：none / blink / pulse / dash（仅 highlight、arrow）。',
       '6. 位置由页面实时测量（CSS 选择器锚定），不要自己估算像素坐标，也不要从截图里量。',

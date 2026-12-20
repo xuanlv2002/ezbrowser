@@ -27,6 +27,61 @@
 
   function waitTick(ms) { return new Promise(function (r) { setTimeout(r, ms || 60); }); }
 
+  /* ── 「AI 直接点」（ui_click）：只允许纯界面操作（展开/折叠/打开下拉/切 tab）──
+     会提交表单（POST）或跳转页面的元素一律拒绝：那些必须走 guide 让用户自己点。 */
+  function uiClickBlock(el) {
+    try {
+      if (el.disabled) return '元素被禁用，点不了';
+      if (el.tagName === 'INPUT') {
+        var t = String(el.type || '').toLowerCase();
+        if (t === 'file') return '文件选择框需要用户自己操作（用 guide 的 manual 步骤）';
+        if (t === 'submit' || t === 'image' || t === 'reset' || t === 'button') return '表单按钮可能触发提交请求，请用 guide 让用户点';
+        if (t === 'checkbox' || t === 'radio') return '勾选可能触发业务逻辑，请用 guide 让用户点';
+      }
+      if (el.tagName === 'BUTTON') {
+        var bt = String(el.getAttribute('type') || '').toLowerCase();
+        if (bt === 'submit' || bt === 'reset') return '表单提交/重置按钮可能触发请求，请用 guide 让用户点';
+        if (!bt && el.form) return '表单里的按钮默认会提交表单，请用 guide 让用户点';
+      }
+      var a = (el.closest && el.closest('a[href]')) || null;
+      if (a) {
+        var href = String(a.getAttribute('href') || '').trim();
+        if (href && !/^#/.test(href) && !/^javascript:/i.test(href)) return '链接会跳转页面，请用 guide 让用户点';
+        if (a.target === '_blank') return '链接会在新标签页打开，请用 guide 让用户点';
+      }
+      var txt = String(el.innerText || el.value || (el.getAttribute && (el.getAttribute('aria-label') || '')) || '').replace(/\s+/g, '');
+      if (/提交|发布|保存|删除|移除|清空|支付|付款|下单|购买|充值|提现|发送|登录|注册|注销|授权|上传|确定|确认|同意|重置/.test(txt)) {
+        return '这个元素文字像提交/破坏性操作（' + clipText(txt, 16) + '），请用 guide 让用户点';
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  // 点击后等页面稳定：MutationObserver 看到变动后静默 quietMs 算稳定，最长 hardMs；返回有无变动
+  function waitSettle(quietMs, hardMs) {
+    return new Promise(function (resolve) {
+      var mutated = false, done = false, q = null, hard = null, mo = null;
+      function finish() {
+        if (done) return; done = true;
+        if (mo) { try { mo.disconnect(); } catch (e) {} }
+        clearTimeout(q); clearTimeout(hard);
+        resolve(mutated);
+      }
+      try {
+        mo = new MutationObserver(function (ms) {
+          for (var i = 0; i < ms.length; i++) {
+            var t = ms[i].target;
+            if (t && t.nodeType === 1 && t.closest && (t.closest('#maskpilot-ui') || t.closest('#maskpilot-canvas'))) continue;
+            mutated = true; break;
+          }
+          if (mutated) { clearTimeout(q); q = setTimeout(finish, quietMs); }
+        });
+        mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+      } catch (e) {}
+      hard = setTimeout(finish, hardMs);
+    });
+  }
+
   // 截取元素当前画面：先确保在视口内 → 全幅截图 → 按 CSS 像素比例裁切
   async function cropElement(selector, capture) {
     var f = find(selector);
@@ -196,6 +251,31 @@
       f.el.scrollIntoView({ block: args.block || 'center', inline: 'nearest', behavior: 'instant' });
       await waitTick(120);
       return { ok: true, shot: true, message: '已滚动到 ' + args.selector };
+    },
+
+    /* AI 直接点击：展开/折叠、打开下拉、切 tab 等纯界面操作（不提交表单、不跳转、不碰写接口）。 */
+    ui_click: async function (args) {
+      var f = find(args.selector);
+      if (f.error) return { ok: false, message: f.error };
+      var el = f.el;
+      if (MP.Dom.isHidden(el)) return { ok: false, message: '元素不可见：' + args.selector };
+      var why = uiClickBlock(el);
+      if (why) return { ok: false, message: why + '（ui_click 只用于展开/折叠/下拉/切 tab 这类纯界面操作）' };
+      if (ensureVisible(el)) await waitTick(120);
+      var urlBefore = location.href;
+      var settled = waitSettle(220, 1300);
+      try {
+        if (typeof el.click === 'function') el.click();
+        else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      } catch (e) { return { ok: false, message: String((e && e.message) || e) }; }
+      var mutated = await settled;
+      var urlChanged = location.href !== urlBefore;
+      var changed = mutated || urlChanged;
+      return {
+        ok: true, clicked: true, shot: true, changed: changed, urlChanged: urlChanged,
+        url: location.href, title: document.title,
+        message: '已直接点击 ' + args.selector + '，' + (changed ? '页面有变化' : '页面没看到变化') + '；接下来可 list_elements / highlight / guide',
+      };
     },
 
     clear_marks: function () { MP.Scene.clear(); return { ok: true, drew: true, message: '已清空蒙版' }; },

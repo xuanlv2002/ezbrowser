@@ -123,6 +123,7 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 | `arrow` | `from`、`to`、`color?`、`anim?` | `{ ok, drew:true, message }` | 从 from 元素边缘指向 to 元素边缘 |
 | `label` | `selector`、`text`、`side?`、`color?`、`size?`、`anim?` | `{ ok, drew:true, message }` | 元素旁写短字（≤16 字），自动避让视口边缘 |
 | `zoom` | `selector`、`scale?`（1~3）、`side?` | `{ ok, drew:true, message }` | 把元素画面放大截出来贴旁边 |
+| `ui_click` | `selector` | `{ ok, clicked:true, changed, urlChanged, shot:true, message }` | **AI 直接点**：仅限展开/折叠、打开下拉、切 tab 等纯界面操作（不提交表单、不跳转、不碰写接口）；先把折叠内容展开再绘制。守卫 `uiClickBlock()` 拒绝：表单提交/重置按钮（含 form 内无 type 的 button）、会跳转的 `<a>`、文件选择框、文字像提交/保存/删除/支付/发送/登录/上传/确认等元素——被拒时改用 `guide`。点击后 `waitSettle()`（quiet 220ms / hard 1300ms）等页面稳定 |
 | `scroll_to` | `selector`、`block?`（center/start/end） | `{ ok, shot:true, message }` | 滚到元素 |
 | `clear_marks` / `undo_mark` | —— | `{ ok, drew:true, message }` | 清空 / 撤销最近一个标注 |
 | `read_text` | `selector?`、`max?`（默认 4000） | `{ ok, message }` | 读整页或某元素文本（含矩形） |

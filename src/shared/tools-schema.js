@@ -47,6 +47,20 @@
     {
       type: 'function',
       function: {
+        name: 'ui_click',
+        description: 'AI 直接点击：只用于「纯界面」操作——展开/折叠、打开下拉菜单、切 tab/选项面板、点「更多 / 查看全部」等，不提交表单、不跳转页面、不涉及 POST 或写接口。内容折叠着或被弹出层挡着时，先 ui_click 把它展开，再用 list_elements / highlight / guide 去指它。会自动滚到元素、点击后等页面稳定，返回 changed（页面有无变化）并自动附截图。会被拒绝（返回 ok:false，请改用 guide 让用户点）：表单提交/重置按钮、会跳转的链接、文件选择框、文字像提交/保存/删除/支付/发送/登录/上传/确认之类的元素。拿不准会不会触发写操作 → 用 guide。',
+        parameters: {
+          type: 'object',
+          properties: {
+            selector: { type: 'string', description: '要点击的元素的 CSS 选择器（展开按钮 / 下拉开关 / tab 等）' },
+          },
+          required: ['selector'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
         name: 'list_elements',
         description: '列出页面上可见的可交互元素（按钮、链接、输入框等），每个带唯一 CSS 选择器和它在视口中的真实像素矩形 @x,y 宽×高。注意：<agent_status> 里已经带了当前视口的可交互元素清单，一般不需要再调它。',
         parameters: {
