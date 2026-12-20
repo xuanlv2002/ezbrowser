@@ -18,10 +18,10 @@
 
 ![在 GitHub 上创建一个项目](docs/assets/demo/github-create.gif)
 
-**提交一次代码 merge**
-提 PR → 写标题 → 填写变更 → Create pull request → Merge
+**创建一个 API Key**
+打开「创建 API key」→ 填名字 → 创建，输入框会等你填完再走下一步
 
-![提交一次代码 merge](docs/assets/demo/merge.gif)
+![创建一个 API Key](docs/assets/demo/deepseek.gif)
 
 ## 怎么用
 
