@@ -8,20 +8,20 @@
 
 <!-- GIF 放到 docs/assets/demo/ 下，文件名见该目录 README.md -->
 
-**帮我发一封邮件**
-收件人 → 主题 → 正文 → 附件 → 发送，全程不用自己找按钮
+**在博客园发一篇博客**
+写标题 → 正文 → 加标签 → 勾选发布 → 提交，一路带着走
 
-![帮我发一封邮件](docs/assets/demo/email.gif)
+![在博客园发一篇博客](docs/assets/demo/blog.gif)
 
-**让 AI 带我下单**
-选规格 → 加购物车 → 确认订单，每一步高亮都跟着页面走
+**在 GitHub 上创建一个项目**
+新建仓库 → 仓库名 → 描述 → 公开/私有 → Create repository
 
-![让 AI 带我下单](docs/assets/demo/order.gif)
+![在 GitHub 上创建一个项目](docs/assets/demo/github-create.gif)
 
-**把这一页讲明白**
-一屏标注讲清复杂页面：圈重点、拉箭头、写标签
+**提交一次代码 merge**
+提 PR → 写标题 → 填写变更 → Create pull request → Merge
 
-![把这一页讲明白](docs/assets/demo/explain.gif)
+![提交一次代码 merge](docs/assets/demo/merge.gif)
 
 ## 怎么用
 
