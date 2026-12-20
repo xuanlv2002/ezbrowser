@@ -8,11 +8,20 @@
 
 <!-- GIF 放到 docs/assets/demo/ 下，文件名见该目录 README.md -->
 
-![引导登录](docs/assets/demo/guide.gif)
+**一句话投 B 站**
+上传视频 → 填标题 → 选分区 → 提交审核，全程不用自己找按钮
 
-![上传文件](docs/assets/demo/upload.gif)
+![一句话投 B 站](docs/assets/demo/bilibili.gif)
 
-![页面标注](docs/assets/demo/annotate.gif)
+**让 AI 带我下单**
+选规格 → 加购物车 → 确认订单，每一步高亮都跟着页面走
+
+![让 AI 带我下单](docs/assets/demo/order.gif)
+
+**把这一页讲明白**
+一屏标注讲清复杂页面：圈重点、拉箭头、写标签
+
+![把这一页讲明白](docs/assets/demo/explain.gif)
 
 ## 怎么用
 
