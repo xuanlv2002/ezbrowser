@@ -162,6 +162,15 @@
   .pill.on { color: var(--fg); background: var(--sel-bg); border-color: var(--sel-border); }
   .pill.model { margin-left: auto; min-width: 0; max-width: 150px; }
   .pill.model span { overflow: hidden; text-overflow: ellipsis; }
+  /* 上下文窗口用量：小圆环 + 已用/窗口 */
+  .pill.ctx { flex: none; gap: 6px; padding: 0 9px 0 6px; font-variant-numeric: tabular-nums; }
+  .pill.ctx .ring { width: 14px; height: 14px; transform: rotate(-90deg); }
+  .pill.ctx .ring circle { fill: none; stroke-width: 3; }
+  .pill.ctx .ring .bg { stroke: var(--line); }
+  .pill.ctx .ring .fg { stroke: currentColor; stroke-linecap: round; stroke-dasharray: 37.7; stroke-dashoffset: 37.7; transition: stroke-dashoffset .3s var(--ease-out); }
+  .pill.ctx.warn { color: #b45309; }
+  .pill.ctx.danger { color: var(--danger); }
+  .pill.ctx .num { color: inherit; opacity: .85; font-family: var(--font-mono); font-size: 11px; }
   .meta { font-size: 10.5px; color: var(--faint); padding: 6px 4px 0; font-family: var(--font-mono); opacity: 0; transition: opacity var(--dur-fast); }
   footer:focus-within .meta { opacity: 1; }
 
@@ -212,6 +221,10 @@
     <button class="send" id="send" title="发送 (Enter)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-5 5 5"/></svg></button>
   </div>
   <div class="toolbar">
+    <button class="pill ctx" id="pill-ctx" title="上下文窗口用量">
+      <svg class="ring" viewBox="0 0 16 16"><circle class="bg" cx="8" cy="8" r="6"/><circle class="fg" id="ctx-ring" cx="8" cy="8" r="6"/></svg>
+      <span class="num" id="ctx-text">— / —</span>
+    </button>
     <button class="pill model" id="pill-model" title="当前模型（点击打开设置）"><span id="model-name">未配置</span></button>
   </div>
   <div class="meta">Enter 发送 · Shift+Enter 换行</div>
@@ -235,6 +248,11 @@
       <label for="set-model">模型</label>
       <input id="set-model" placeholder="deepseek-chat" spellcheck="false">
       <span class="hint">任何 OpenAI 兼容的 /chat/completions 接口都可以。默认 DeepSeek；要让它看截图请用支持视觉的模型。</span>
+    </div>
+    <div class="field">
+      <label for="set-ctx">上下文窗口（tokens）</label>
+      <input id="set-ctx" type="number" min="1000" step="1000" placeholder="128000" spellcheck="false">
+      <span class="hint">只用于左下角的上下文用量显示（已用 / 窗口）。常见：DeepSeek 64k=64000，128k=128000。</span>
     </div>
     <button class="save" id="set-save">保存</button>
     <p class="field hint">API Key 只保存在本机 chrome.storage，请求由扩展直接发出。标注通过 CSS 选择器定位元素，坐标由页面实时测量。</p>

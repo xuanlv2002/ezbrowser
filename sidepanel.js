@@ -2,7 +2,7 @@
 // 模型请求在这里直接流式发出（扩展页有 host_permissions，不受页面 CORS 限制）；
 // 工具在 content script 里执行（选择器定位、坐标实时测量），截图由 background 抓。
 (function () {
-  var DEFAULTS = { baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat' };
+  var DEFAULTS = { baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat', contextWindow: 128000 };
   var MAX_STEPS = 12;
   var SHOT_MAX_W = 1280;
   var MAX_HISTORY = 16;
@@ -23,6 +23,10 @@
   var sendBtn = document.getElementById('send');
   var pillModel = document.getElementById('pill-model');
   var modelName = document.getElementById('model-name');
+  var pillCtx = document.getElementById('pill-ctx');
+  var ctxRing = document.getElementById('ctx-ring');
+  var ctxText = document.getElementById('ctx-text');
+  var contextUsage = null; // 最近一次模型响应的 usage：{ prompt, completion, total }
   var settingsBox = document.getElementById('settings');
 
   var TOOL_LABEL = {
@@ -325,6 +329,10 @@
   }
 
   function applyDelta(acc, d) {
+    if (d.usage) {
+      var u = d.usage;
+      acc.usage = { prompt: u.prompt_tokens || 0, completion: u.completion_tokens || 0, total: u.total_tokens || 0 };
+    }
     var ch = d.choices && d.choices[0];
     if (!ch || !ch.delta) return;
     var delta = ch.delta;
@@ -349,7 +357,7 @@
     var res = await fetch(modelUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + settings.apiKey },
-      body: JSON.stringify(Object.assign({ model: settings.model || DEFAULTS.model, temperature: 0.2, stream: true }, payload)),
+      body: JSON.stringify(Object.assign({ model: settings.model || DEFAULTS.model, temperature: 0.2, stream: true, stream_options: { include_usage: true } }, payload)),
       signal: signal,
     });
     if (!res.ok) {
@@ -360,7 +368,7 @@
       err.status = res.status;
       throw err;
     }
-    var acc = { content: '', reasoning: '', toolCalls: [] };
+    var acc = { content: '', reasoning: '', toolCalls: [], usage: null };
     var reader = res.body.getReader();
     var dec = new TextDecoder();
     var buf = '';
@@ -381,7 +389,7 @@
     }
     var tcs = acc.toolCalls.filter(Boolean);
     for (var t = 0; t < tcs.length; t++) if (!tcs[t].id) tcs[t].id = 'call_' + t;
-    return { content: acc.content, reasoning: acc.reasoning, toolCalls: tcs };
+    return { content: acc.content, reasoning: acc.reasoning, toolCalls: tcs, usage: acc.usage || null };
   }
 
   // 带图片回退的流式请求：模型不接受图片（400/422）→ 去图重试一次
@@ -494,6 +502,8 @@
         var view = createStreamView(turn);
         var r = await callModel({ messages: msgs, tools: window.MP.toolSchemas }, view, signal);
         view.finish();
+        // 每次模型响应回来先把上下文用量刷进左下角的圆环（prompt+completion 就是当前上下文占用）
+        if (r.message && r.message.usage) setContextUsage(r.message.usage);
         if (myTurn !== turnId) return;
         if (r.notice) addNote(r.notice);
         var msg = r.message;
@@ -598,6 +608,7 @@
       var view2 = createStreamView(turn);
       var rr = await callModel({ messages: msgs, tools: [] }, view2, signal);
       view2.finish();
+      if (rr.message && rr.message.usage) setContextUsage(rr.message.usage);
       finalText = rr.message.content || '';
       if (rr.notice) addNote(rr.notice);
       if (!finalText) addNote('已到最大步数（' + MAX_STEPS + '），先停在这里。');
@@ -668,6 +679,8 @@
     }
     history = [];
     lastShot = null;
+    contextUsage = null;
+    renderCtx();
     msgsBox.innerHTML = emptyHTML;
     bindSug();
   }
@@ -685,6 +698,35 @@
     busy = false;
     updateSendBtn();
     addNote(note || '已停止');
+  }
+
+  function fmtTokens(n) {
+    n = Number(n) || 0;
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+    return String(n);
+  }
+
+  /* 上下文窗口用量：已用 = 上一次模型响应的 prompt + completion；窗口 = 设置里的 contextWindow */
+  function renderCtx() {
+    if (!pillCtx) return;
+    var win = Math.max(1000, Number(settings.contextWindow) || DEFAULTS.contextWindow);
+    var used = contextUsage ? (contextUsage.prompt + contextUsage.completion) : 0;
+    var ratio = Math.min(1, used / win);
+    ctxRing.style.strokeDashoffset = String(37.7 * (1 - ratio));
+    ctxText.textContent = fmtTokens(used) + ' / ' + fmtTokens(win);
+    pillCtx.classList.toggle('warn', ratio >= 0.7 && ratio < 0.9);
+    pillCtx.classList.toggle('danger', ratio >= 0.9);
+    var pct = (used / win * 100).toFixed(1);
+    pillCtx.title = contextUsage
+      ? '上下文窗口用量：' + used.toLocaleString() + ' / ' + win.toLocaleString() + ' tokens（' + pct + '%）\n上次请求 prompt ' + contextUsage.prompt.toLocaleString() + ' + 回复 ' + contextUsage.completion.toLocaleString() + '\n点击可修改上下文窗口大小'
+      : '上下文窗口：' + win.toLocaleString() + ' tokens（尚未收到模型用量）\n点击可修改上下文窗口大小';
+  }
+
+  function setContextUsage(u) {
+    if (!u) return;
+    contextUsage = { prompt: u.prompt || 0, completion: u.completion || 0, total: u.total || 0 };
+    renderCtx();
   }
 
   function updateSendBtn() {
@@ -708,21 +750,25 @@
     document.getElementById('set-base').value = settings.baseUrl;
     document.getElementById('set-key').value = settings.apiKey;
     document.getElementById('set-model').value = settings.model;
+    document.getElementById('set-ctx').value = settings.contextWindow || DEFAULTS.contextWindow;
   }
 
   function saveSettings() {
     settings.baseUrl = document.getElementById('set-base').value.trim() || DEFAULTS.baseUrl;
     settings.apiKey = document.getElementById('set-key').value.trim();
     settings.model = document.getElementById('set-model').value.trim() || DEFAULTS.model;
+    var cw = parseInt(document.getElementById('set-ctx').value, 10);
+    settings.contextWindow = (cw && cw >= 1000) ? cw : DEFAULTS.contextWindow;
     settingsBox.classList.add('hidden');
     modelName.textContent = settings.model;
+    renderCtx();
     saveStorage();
   }
 
   function saveStorage() {
     var o = {};
     // 保存设置（附截图功能已移除）
-    o.maskpilot = { baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model };
+    o.maskpilot = { baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model, contextWindow: settings.contextWindow };
     chrome.storage.local.set(o);
   }
 
@@ -744,6 +790,7 @@
     });
     bindSug();
     pillModel.addEventListener('click', openSettings);
+    pillCtx.addEventListener('click', openSettings);
     document.getElementById('btn-settings').addEventListener('click', openSettings);
     document.getElementById('set-close').addEventListener('click', function () { settingsBox.classList.add('hidden'); });
     document.getElementById('set-save').addEventListener('click', saveSettings);
@@ -767,6 +814,7 @@
     chrome.storage.local.get('maskpilot', function (r) {
       if (r && r.maskpilot) settings = Object.assign({}, DEFAULTS, r.maskpilot);
       modelName.textContent = settings.model;
+      renderCtx();
       if (!settings.apiKey) openSettings();
     });
   }

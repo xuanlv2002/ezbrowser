@@ -92,7 +92,8 @@ for step in steps:
 
 ## 模型与设置
 
-- 设置存 `chrome.storage.local`，key 仍为 `maskpilot`（兼容历史配置）。
+- 设置存 `chrome.storage.local`，key 仍为 `maskpilot`（兼容历史配置）。字段：`baseUrl` / `apiKey` / `model` / `contextWindow`（默认 128000，仅用于用量显示）。
+- 上下文用量：请求带 `stream_options: { include_usage: true }`，流末尾的 `usage`（prompt + completion）刷新工具栏的圆环 + `已用 / 窗口`；新对话归零。
 - 默认 Base URL `https://api.deepseek.com/v1`，模型 `deepseek-chat`；`stream: true` 读 SSE，兼容 `reasoning_content`。
 - 模型不接受图片（400/422）时去掉图片重试一次并提示。
 
