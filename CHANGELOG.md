@@ -14,6 +14,7 @@
 - 新增讲解图：`docs/assets/agent-loop.svg`（runTurn 循环）、`docs/assets/guide-lifecycle.svg`（guide 步骤线生命周期）、`docs/assets/tools-map.svg`（工具地图）；`docs/ARCHITECTURE.md` 里的 ASCII 代码块换成图片 + 详细表格（Agent 循环逐步说明、工具清单参数/返回）。
 
 ### 修复
+- DeepSeek DSML 文本工具调用：DeepSeek 新模型有时把工具调用写成 content 里的 `<｜DSML｜calls><｜DSML｜invoke name="…"><｜DSML｜parameter …>…` 文本（不在 `tool_calls` 字段）。现在 `streamOnce` 结束后用 `extractDsml()` 把它从 content 里抽出、转成普通 `tool_calls` 继续执行（文本部分保留为回复）；流式展示用 `stripDsmlPreview()` 把未完成的 DSML 尾巴也除掉，界面不再出现原始 DSML 标记。兼容全角/带空格的竖线写法与 `string="true"`/`false` 参数。
 - `highlight` 报错 `Cannot read properties of null (reading 'style')`：内容脚本可能被注入两次（manifest 声明 + sidepanel `sendTab` 失败后用 `executeScript` 注入），`mask.js` 没有幂等保护，二次执行把闭包里的 canvas/ctx 重置成 null。现在 `mask.js` 开头 `if (MP.Scene) return;`，且 `ensureCanvas` / `redraw` 在缺 canvas 时懒加载 `init()`。
 - 隐藏目标（如上传组件里 `opacity:0` 的 `<input type=file>`）导致聚光/高亮画在莫名其妙的位置：新增 `MP.Dom.isHidden` / `visibleAnchor`。`list_elements` / `<agent_status>` 不再列出看不见的元素；`guide` 聚光与 `highlight` 遇到看不见的目标时改打在它看得见的祖先容器上（`highlight` 同步换成锚点的选择器）；系统提示提醒上传步骤选看得见的「上传」按钮/区域。
 - `absRect` 对挂在 shadow DOM 里的 iframe（`window.frameElement` 为 null）也补上 frame 偏移。

@@ -77,6 +77,12 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 - 用户点停止 / 切到别的 tab（`chrome.tabs.onActivated`，且不是引导点击刚打开的新标签页）：`stopTurn(reason)` → `turnId++`、`abort()`、向页面发 `mp:clear`（取消等待中的引导步骤 + 撤遮罩 + 清标注）；并在对话记录里补入本轮用户消息（`pendingUserText`，还没入过 history）+ 一条 **user 角色**的 `<end_reason>\n停止原因: …\n停止时间: yyyy-MM-dd HH:mm:ss\n</end_reason>` 块（`saveSession` 持久化，UI 以弱化的 `msg user end-reason` 气泡显示，重载后由 `restoreTranscript` 按同样样式恢复）。原因：点击停止 =「用户主动停止」，切 tab =「切换了标签页」。会话历史不丢，在新 tab 继续聊天即可。验证脚本：`dev/panel-mock.html` + `dev/mock-chrome.js`（模拟 openTab / openTabEarly / switchAway / blockingSwitch）。
 - 页面在扩展装/重载前已开着：`sendTab` 收到 `lastError` 时用 `chrome.scripting.executeScript` 现场注入 `CONTENT_FILES`（6 个文件）再重试。
 
+## 模型请求
+
+- 流式 SSE（`streamOnce`）：`content` / `reasoning_content` / `tool_calls` 增量累积；`usage` 用于上下文用量。
+- **DSML 容错**：DeepSeek 新模型偶尔把工具调用写成 `content` 里的 `<｜DSML｜calls><｜DSML｜invoke name="…"><｜DSML｜parameter …>` 文本。`streamOnce` 结束后 `extractDsml()` 把它抽出转成普通 `tool_calls`，并从 content 删掉；流式渲染用 `stripDsmlPreview()` 隐去未闭合的 DSML 尾巴。
+- 图片回退：模型 400/422 不接受图片 → `stripImages` 去图重试一次。
+
 ## guide 步骤线
 
 ![guide 步骤线生命周期](assets/guide-lifecycle.svg)

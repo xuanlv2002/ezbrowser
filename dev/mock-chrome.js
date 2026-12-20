@@ -139,12 +139,34 @@
   };
 
   // ── 模型：第 1 次回一个 guide 工具调用；工具结果回来后回最终文本 ──
+  // scenario.mode === 'dsml'：模型把工具调用写成 DeepSeek DSML 文本（分段流式吐出来）
   window.fetch = function (url, opts) {
     var body = JSON.parse(opts.body);
     M.modelCalls.push(body.messages);
     var hasAssistant = body.messages.some(function (m) { return m.role === 'assistant'; });
+    var lines = [];
+    if (M.scenario && (M.scenario.mode === 'dsml' || M.scenario.mode === 'dsml2')) {
+      if (!hasAssistant) {
+        var P = M.scenario.mode === 'dsml2' ? '< | | DSML | | ' : '<｜DSML｜';
+        var Q = M.scenario.mode === 'dsml2' ? '</ | | DSML | | ' : '</｜DSML｜';
+        var dsml = M.scenario.mode === 'dsml2'
+          ? '我要高亮一下。\n' + P + 'calls>\n' + P + 'invoke name="highlight">\n' + P + 'parameter name="selector" string="true">#a' + Q + 'parameter>\n' + Q + 'invoke>\n' + Q + 'calls>'
+          : '我要点一下这个按钮。\n<｜DSML｜calls>\n<｜DSML｜invoke name="guide">\n<｜DSML｜parameter name="steps" string="false">' +
+            JSON.stringify([{ selector: '#a', text: '点这里', button: '按钮' }]) +
+            '</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜calls>';
+        for (var i = 0; i < dsml.length; i += 40) {
+          lines.push('data: ' + JSON.stringify({ choices: [{ delta: { content: dsml.slice(i, i + 40) } }] }));
+        }
+        lines.push('data: ' + JSON.stringify({ choices: [{ delta: {} }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }));
+      } else {
+        lines.push('data: ' + JSON.stringify({ choices: [{ delta: { content: '好了' } }], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } }));
+      }
+      lines.push('data: [DONE]');
+      return Promise.resolve(new Response(lines.join('\n\n') + '\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    }
+    var hasAssistant2 = hasAssistant;
     var sse;
-    if (!hasAssistant) {
+    if (!hasAssistant2) {
       var tc = { index: 0, id: 'call_1', type: 'function', function: { name: 'guide', arguments: JSON.stringify({ steps: [{ selector: '#a', text: '点这里', button: '按钮' }] }) } };
       sse = 'data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [tc] } }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }) + '\n\ndata: [DONE]\n\n';
     } else {

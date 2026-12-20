@@ -149,7 +149,7 @@
       }
       if (state.content) {
         ensureMd();
-        md.innerHTML = mdToHtml(state.content);
+        md.innerHTML = mdToHtml(stripDsmlPreview(state.content));
       }
       scrollToEnd();
     }
@@ -364,6 +364,65 @@
     });
   }
 
+  /* ── DeepSeek DSML 文本工具调用 ──
+     DeepSeek 新模型（deepseek-v3.2 系）有时不把工具调用放在 tool_calls 字段，而是直接写进 content：
+       <｜DSML｜calls><｜DSML｜invoke name="guide"><｜DSML｜parameter name="steps" string="false">…</…></｜DSML｜invoke></…>
+     这里把它从 content 里抽出来转成普通 tool_calls（界面不再显示原始 DSML，也不会因此卡住）。 */
+  var DSML_P = '<\\s*[|｜]\\s*[|｜]?\\s*DSML\\s*[|｜]\\s*[|｜]?\\s*';
+  var DSML_CLOSE = '<\\/\\s*[|｜]\\s*[|｜]?\\s*DSML\\s*[|｜]\\s*[|｜]?\\s*';
+  var DSML_CALLS_RE = new RegExp(DSML_P + '(?:function_)?calls\\s*>([\\s\\S]*?)' + DSML_CLOSE + '(?:function_)?calls\\s*>', 'g');
+  var DSML_INVOKE_RE = new RegExp(DSML_P + 'invoke\\s+name\\s*=\\s*["\']([^"\']+)["\']\\s*>([\\s\\S]*?)' + DSML_CLOSE + 'invoke\\s*>', 'g');
+  var DSML_PARAM_RE = new RegExp(DSML_P + 'parameter\\s+([^>]*)>([\\s\\S]*?)' + DSML_CLOSE + 'parameter\\s*>', 'g');
+
+  function parseDsmlInvokes(body, out) {
+    var m;
+    DSML_INVOKE_RE.lastIndex = 0;
+    while ((m = DSML_INVOKE_RE.exec(body))) {
+      var name = m[1];
+      var args = {};
+      var pm;
+      DSML_PARAM_RE.lastIndex = 0;
+      while ((pm = DSML_PARAM_RE.exec(m[2]))) {
+        var attrs = pm[1] || '';
+        var nm = /name\s*=\s*"([^"]+)"/.exec(attrs) || /name\s*=\s*'([^']+)'/.exec(attrs);
+        if (!nm) continue;
+        var isStr = /string\s*=\s*"true"/.test(attrs) || /string\s*=\s*'true'/.test(attrs);
+        var raw = pm[2];
+        var val = raw;
+        if (!isStr) { try { val = JSON.parse(raw); } catch (e) { val = raw; } }
+        args[nm[1]] = val;
+      }
+      out.push({ name: name, arguments: JSON.stringify(args) });
+    }
+  }
+
+  // 从 content 里抽出 DSML 工具调用；返回 { content: 去掉 DSML 后的文本, calls: [{name, arguments}] }
+  function extractDsml(text) {
+    var s = String(text == null ? '' : text);
+    var calls = [];
+    if (!/DSML/i.test(s)) return { content: s, calls: calls };
+    var m;
+    var hadBlock = false;
+    DSML_CALLS_RE.lastIndex = 0;
+    var rest = s.replace(DSML_CALLS_RE, function (all, body) { hadBlock = true; parseDsmlInvokes(body, calls); return ''; });
+    // 没有 calls 包裹、只有裸 invoke 的情况
+    if (!hadBlock && !calls.length) {
+      parseDsmlInvokes(rest, calls);
+      if (calls.length) rest = rest.replace(DSML_INVOKE_RE, '');
+    }
+    return { content: rest.replace(/\n{3,}/g, '\n\n').trim(), calls: calls };
+  }
+
+  // 流式展示用：截图时把未完成的 DSML 尾巴也除掉（不让原始标记在界面上一闪一闪）
+  function stripDsmlPreview(text) {
+    var s = String(text == null ? '' : text);
+    if (!/DSML/.test(s)) return s;
+    var out = s.replace(DSML_CALLS_RE, '').replace(DSML_INVOKE_RE, '');
+    var idx = out.search(/<\s*[|｜]\s*[|｜]?\s*DSML/);
+    if (idx >= 0) out = out.slice(0, idx);
+    return out;
+  }
+
   function applyDelta(acc, d) {
     if (d.usage) {
       var u = d.usage;
@@ -424,6 +483,12 @@
       }
     }
     var tcs = acc.toolCalls.filter(Boolean);
+    // DSML 文本工具调用：从 content 里抽出来，转成普通 tool_calls
+    var dx = extractDsml(acc.content);
+    if (dx.calls.length) {
+      acc.content = dx.content;
+      for (var d = 0; d < dx.calls.length; d++) tcs.push({ id: 'dsml_' + tcs.length, type: 'function', function: dx.calls[d] });
+    }
     for (var t = 0; t < tcs.length; t++) if (!tcs[t].id) tcs[t].id = 'call_' + t;
     return { content: acc.content, reasoning: acc.reasoning, toolCalls: tcs, usage: acc.usage || null };
   }
