@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>ezbrowser 引导层测试页</title>
+<style>
+  body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; margin: 40px; color: #1f2328; background: #fff; }
+  h1 { font-size: 22px; margin-bottom: 18px; }
+  label { display: block; margin: 14px 0; font-size: 14px; }
+  input { display: block; margin-top: 6px; width: 280px; height: 36px; padding: 0 10px; border: 1px solid #c8ccd4; border-radius: 8px; font-size: 14px; }
+  #login { margin-top: 14px; height: 40px; padding: 0 28px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-size: 15px; cursor: pointer; }
+  #result { margin-top: 18px; padding: 12px 16px; border-radius: 8px; background: #ecfdf3; color: #067647; display: none; }
+  #note { margin-top: 12px; color: #667085; font-size: 13px; }
+</style>
+</head>
+<body>
+  <h1>登录示例（ezbrowser 引导层测试）</h1>
+  <label>邮箱
+    <input id="email" type="email" placeholder="you@example.com">
+  </label>
+  <label>密码
+    <input id="pwd" type="password" placeholder="请输入密码">
+  </label>
+  <button id="login" type="button">登 录</button>
+  <div id="result">登录成功！欢迎回来</div>
+  <div id="note">点击「登 录」300ms 后出现成功提示（用来测试 guide 的共享点击 + 页面变化观察）。</div>
+
+  <script src="../shared/tools-schema.js"></script>
+  <script src="../content/dom.js"></script>
+  <script src="../content/mask.js"></script>
+  <script src="../content/overlay.js"></script>
+  <script src="../content/tools.js"></script>
+  <script>
+    document.getElementById('login').addEventListener('click', function () {
+      setTimeout(function () { document.getElementById('result').style.display = 'block'; }, 300);
+    });
+    MP.Scene.init();
+    MP.Overlay.init();
+    // 测试入口：不 await，返回一个挂在 window 上的 Promise
+    window.runGuide = function (steps) {
+      window.__guideResult = null;
+      window.__guideRunning = true;
+      var p = MP.Tools.run('guide', { steps: steps }, {});
+      p.then(function (r) { window.__guideResult = r; window.__guideRunning = false; });
+      return 'started';
+    };
+    window.indexInfo = function () { return MP.Tools.index(30); };
+  </script>
+</body>
+</html>

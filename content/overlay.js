@@ -1,0 +1,348 @@
+// 引导蒙版层（MP.Overlay）
+//   busy  ：全屏遮罩 + 顶部提示胶囊（AI 思考 / 执行中，禁止页面点击）
+//   step  ：全屏遮罩只留目标元素的一个「洞」（洞内可点真实页面元素）+ 高亮圈 + 文字标签 + 可选按钮
+//   idle  ：无
+// 点击反馈：蒙版按钮点击 = 点击目标元素（共享点击）；点击后自动观察 DOM 变化 / URL 跳转，
+// 把结果作为这一步的返回值（guide 工具的结果）。
+(function () {
+  var MP = (window.MP = window.MP || {});
+  if (MP.Overlay) return;
+  var Z = 2147483646;
+
+  var root = null, dimEl, pillEl, pillTxt, spotEl, tipbox, tipEl, btnEl, blks = [];
+  var folRaf = 0, stepEl = null, lastHole = null;
+  var cancelFn = null; // 当前等待用户点击的步骤的取消函数
+
+  var STYLE = [
+    '#maskpilot-ui{position:fixed!important;inset:0!important;z-index:' + Z + '!important;pointer-events:none!important;overflow:hidden!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif!important;text-align:left!important;}',
+    '#maskpilot-ui div,#maskpilot-ui button,#maskpilot-ui span,#maskpilot-ui i{box-sizing:border-box!important;margin:0!important;letter-spacing:normal!important;text-transform:none!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;font-family:inherit!important;}',
+    '#mp-dim{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;background:rgba(6,8,12,.46)!important;opacity:0!important;transition:opacity .16s ease;pointer-events:none!important;}',
+    '#mp-dim.on{opacity:1!important;pointer-events:auto!important;}',
+    '#mp-spot{position:absolute!important;display:none;border-radius:12px!important;pointer-events:none!important;opacity:0!important;transition:opacity .16s ease;box-shadow:0 0 0 9999px rgba(6,8,12,.52),0 0 0 2px rgba(255,255,255,.95),0 0 0 5px #3b82f6,0 0 22px 4px rgba(59,130,246,.5)!important;}',
+    '#mp-spot.on{opacity:1!important;}',
+    '.mp-blk{position:absolute!important;display:none;pointer-events:auto!important;background:transparent!important;}',
+    '#mp-tipbox{position:absolute!important;display:none;flex-direction:column!important;align-items:center!important;gap:8px!important;pointer-events:none!important;}',
+    '#mp-tip{display:none;max-width:380px!important;padding:8px 14px!important;border-radius:10px!important;background:rgba(15,17,23,.93)!important;color:#fff!important;font-size:15px!important;font-weight:600!important;line-height:1.35!important;text-align:center!important;box-shadow:0 6px 22px rgba(0,0,0,.35)!important;white-space:pre-wrap!important;}',
+    '#mp-btn{display:none;pointer-events:auto!important;align-items:center!important;justify-content:center!important;padding:9px 22px!important;border:0!important;border-radius:999px!important;background:#2563eb!important;color:#fff!important;font-size:15px!important;font-weight:700!important;line-height:1.2!important;cursor:pointer!important;box-shadow:0 8px 24px rgba(37,99,235,.45)!important;animation:mp-pop .22s ease-out;}',
+    '#mp-btn:hover{background:#1d4ed8!important;}',
+    '#mp-btn:active{transform:scale(.96)!important;}',
+    '@keyframes mp-pop{0%{transform:scale(.82);opacity:0}100%{transform:scale(1);opacity:1}}',
+    '#mp-btn.mp-shake{animation:mp-shake .38s ease!important;}',
+    '@keyframes mp-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}',
+    '#mp-pill{position:absolute!important;left:50%!important;top:14px!important;transform:translateX(-50%)!important;display:none;align-items:center!important;gap:8px!important;padding:8px 14px!important;border-radius:999px!important;background:rgba(20,22,28,.92)!important;color:#fff!important;font-size:13px!important;line-height:1!important;white-space:nowrap!important;box-shadow:0 6px 20px rgba(0,0,0,.32)!important;}',
+    '#mp-pill i{display:inline-block!important;width:9px!important;height:9px!important;border-radius:50%!important;background:#3b82f6!important;animation:mp-ping 1.2s ease-out infinite;}',
+    '@keyframes mp-ping{0%{box-shadow:0 0 0 0 rgba(59,130,246,.7)}100%{box-shadow:0 0 0 8px rgba(59,130,246,0)}}',
+  ].join('\n');
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function nextFrames(n) {
+    return new Promise(function (resolve) {
+      var k = n || 1;
+      function tick() { if (--k <= 0) resolve(); else requestAnimationFrame(tick); }
+      requestAnimationFrame(tick);
+    });
+  }
+  function inView(r) { return r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight; }
+
+  function ensure() {
+    if (root) return root;
+    var st = document.createElement('style');
+    st.id = 'maskpilot-ui-style';
+    st.textContent = STYLE;
+    (document.head || document.documentElement).appendChild(st);
+
+    root = document.createElement('div');
+    root.id = 'maskpilot-ui';
+    root.innerHTML = [
+      '<div id="mp-dim"></div>',
+      '<div id="mp-spot"></div>',
+      '<div class="mp-blk" data-k="t"></div>',
+      '<div class="mp-blk" data-k="b"></div>',
+      '<div class="mp-blk" data-k="l"></div>',
+      '<div class="mp-blk" data-k="r"></div>',
+      '<div id="mp-tipbox"><div id="mp-tip"></div><button id="mp-btn" type="button"></button></div>',
+      '<div id="mp-pill"><i></i><span id="mp-pill-t"></span></div>',
+    ].join('');
+    document.documentElement.appendChild(root);
+
+    dimEl = root.querySelector('#mp-dim');
+    pillEl = root.querySelector('#mp-pill');
+    pillTxt = root.querySelector('#mp-pill-t');
+    spotEl = root.querySelector('#mp-spot');
+    tipbox = root.querySelector('#mp-tipbox');
+    tipEl = root.querySelector('#mp-tip');
+    btnEl = root.querySelector('#mp-btn');
+    blks = Array.prototype.slice.call(root.querySelectorAll('.mp-blk'));
+
+    blks.forEach(function (b) {
+      // 遮罩区域：拦截点击 / 滚轮，并摇晃按钮提示「点这里」
+      b.addEventListener('wheel', function (e) { e.preventDefault(); }, { passive: false });
+      b.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); });
+      b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); nudge(); });
+    });
+    return root;
+  }
+
+  function nudge() {
+    if (!btnEl || btnEl.style.display === 'none') return;
+    btnEl.classList.remove('mp-shake');
+    void btnEl.offsetWidth;
+    btnEl.classList.add('mp-shake');
+  }
+
+  /* ── busy 遮罩：AI 思考 / 执行中，禁止页面点击 ──
+     不清掉已经画出来的那一步：它留在 dim 上面，Agent 思考时用户还能看到刚才指的地方。 ── */
+  function setBusy(on, text) {
+    ensure();
+    if (on) {
+      dimEl.classList.add('on');
+      pillEl.style.display = 'flex';
+      pillTxt.textContent = text || 'AI 正在处理…';
+    } else {
+      dimEl.classList.remove('on');
+      pillEl.style.display = 'none';
+    }
+  }
+
+  /* ── step 聚光层 ── */
+  function clearStep() {
+    if (!root) return;
+    stopFollow();
+    stepEl = null;
+    lastHole = null;
+    spotEl.classList.remove('on');
+    spotEl.style.display = 'none';
+    blks.forEach(function (b) { b.style.display = 'none'; });
+    tipbox.style.display = 'none';
+    tipEl.style.display = 'none';
+    btnEl.style.display = 'none';
+    tipEl.textContent = '';
+    btnEl.textContent = '';
+    btnEl.onclick = null;
+  }
+
+  function setBox(el, x, y, w, h) {
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    el.style.width = Math.max(0, w) + 'px';
+    el.style.height = Math.max(0, h) + 'px';
+  }
+
+  function showStep(el, st, onBtnClick) {
+    ensure();
+    clearStep();
+    dimEl.classList.remove('on');
+    pillEl.style.display = 'none';
+    stepEl = el;
+
+    tipEl.textContent = st.text || '';
+    tipEl.style.display = st.text ? 'block' : 'none';
+    if (st.button) {
+      btnEl.style.display = 'inline-flex';
+      btnEl.textContent = st.button;
+      btnEl.onclick = function (e) { e.preventDefault(); e.stopPropagation(); if (onBtnClick) onBtnClick(); };
+    }
+    tipbox.style.display = (st.text || st.button) ? 'flex' : 'none';
+    spotEl.style.display = 'block';
+    blks.forEach(function (b) { b.style.display = 'block'; });
+    place(true);
+    requestAnimationFrame(function () { if (stepEl === el) spotEl.classList.add('on'); });
+    startFollow();
+  }
+
+  function place(force) {
+    if (!stepEl || !stepEl.isConnected) return;
+    var r = MP.Dom.absRect(stepEl);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var pad = 6;
+    var x = clamp(Math.round(r.left - pad), 0, vw), y = clamp(Math.round(r.top - pad), 0, vh);
+    var x2 = clamp(Math.round(r.right + pad), 0, vw), y2 = clamp(Math.round(r.bottom + pad), 0, vh);
+    if (x2 - x < 8) { var cx = clamp(Math.round(r.left + r.width / 2), 4, vw - 4); x = cx - 4; x2 = cx + 4; }
+    if (y2 - y < 8) { var cy = clamp(Math.round(r.top + r.height / 2), 4, vh - 4); y = cy - 4; y2 = cy + 4; }
+    var hole = { x: x, y: y, w: x2 - x, h: y2 - y };
+    if (force || !lastHole || lastHole.x !== hole.x || lastHole.y !== hole.y || lastHole.w !== hole.w || lastHole.h !== hole.h) {
+      lastHole = hole;
+      setBox(spotEl, hole.x, hole.y, hole.w, hole.h);
+      setBox(blks[0], 0, 0, vw, hole.y);
+      setBox(blks[1], 0, hole.y + hole.h, vw, vh - hole.y - hole.h);
+      setBox(blks[2], 0, hole.y, hole.x, hole.h);
+      setBox(blks[3], hole.x + hole.w, hole.y, vw - hole.x - hole.w, hole.h);
+      if (tipbox.style.display !== 'none') {
+        var bw = tipbox.offsetWidth, bh = tipbox.offsetHeight;
+        var left = clamp(hole.x + hole.w / 2 - bw / 2, 8, Math.max(8, vw - bw - 8));
+        var top = hole.y + hole.h + 12;
+        if (top + bh > vh - 8) top = hole.y - 12 - bh;
+        if (top < 8) top = clamp(hole.y + hole.h + 12, 8, Math.max(8, vh - bh - 8));
+        tipbox.style.left = Math.round(left) + 'px';
+        tipbox.style.top = Math.round(top) + 'px';
+      }
+    }
+  }
+
+  function startFollow() {
+    stopFollow();
+    var tick = function () {
+      folRaf = 0;
+      if (!stepEl) return;
+      if (!stepEl.isConnected) return; // 元素没了：停住，不再追位置
+      place(false);
+      folRaf = requestAnimationFrame(tick);
+    };
+    folRaf = requestAnimationFrame(tick);
+  }
+  function stopFollow() {
+    if (folRaf) { try { cancelAnimationFrame(folRaf); } catch (e) {} folRaf = 0; }
+  }
+
+  /* ── 单个步骤：画出来 → 有按钮则等点击并观察结果 ── */
+  async function runStep(st) {
+    st = st || {};
+    var sel = st.selector;
+    var el = null;
+    try { el = sel ? MP.Dom.queryOne(sel) : null; } catch (e) { return { ok: false, error: '选择器无效：' + sel }; }
+    if (!el) return { ok: false, error: '找不到元素：' + sel };
+
+    var r = MP.Dom.absRect(el);
+    if (r.width < 1 || r.height < 1 || !inView(r)) {
+      try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) { try { el.scrollIntoView(); } catch (e2) {} }
+      await nextFrames(3);
+      r = MP.Dom.absRect(el);
+    }
+    if (r.width < 1 || r.height < 1) return { ok: false, error: '元素不可见：' + sel };
+
+    // 无按钮：纯粹展示这一步，画完立刻返回——它留在屏幕上直到下一步绘制替换它，
+    // 或本次 run 结束（sidepanel 在 run 结束时发 mp:clear）统一清掉。
+    if (!st.button) {
+      showStep(el, { text: st.text });
+      return { ok: true, drawn: true };
+    }
+
+    // 有按钮：等用户点击（蒙版按钮 / 洞里的真实元素），点击后观察页面变化
+    return await new Promise(function (resolve) {
+      var finished = false, mo = null, quiet = null, hard = null, poll = null;
+      var beforeUrl = location.href, mutated = false, started = Date.now();
+      var via = '';
+
+      function isOwn(m) {
+        var t = m.target;
+        return !!(t && root && (t === root || root.contains(t)));
+      }
+      function end(res) {
+        if (finished) return;
+        finished = true;
+        if (mo) { try { mo.disconnect(); } catch (e) {} }
+        clearTimeout(quiet); clearTimeout(hard); clearInterval(poll);
+        document.removeEventListener('click', onDocClick, true);
+        cancelFn = null;
+        clearStep();
+        resolve(res);
+      }
+      function finish(v) {
+        if (finished) return;
+        var urlChanged = location.href !== beforeUrl;
+        end({
+          ok: true, via: v, clicked: true, changed: mutated || urlChanged, urlChanged: urlChanged,
+          url: location.href, title: document.title, ms: Date.now() - started,
+        });
+      }
+      function startObserve(v) {
+        if (mo) return;
+        via = v;
+        try {
+          mo = new MutationObserver(function (ms) {
+            for (var i = 0; i < ms.length; i++) { if (!isOwn(ms[i])) { mutated = true; break; } }
+            if (mutated) { clearTimeout(quiet); quiet = setTimeout(function () { finish(via); }, 260); }
+          });
+          mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+        } catch (e) { mo = {}; }
+        poll = setInterval(function () { if (location.href !== beforeUrl) mutated = true; }, 80);
+        hard = setTimeout(function () { finish(via); }, 1800);
+      }
+      function onDocClick(e) {
+        if (finished || mo) return;
+        var t = e.target;
+        if (t && (t === el || (el.contains && el.contains(t)))) startObserve('target');
+      }
+      function trigger() {
+        if (finished || mo) return;
+        startObserve('button');
+        try {
+          if (typeof el.click === 'function') el.click();
+          else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+        } catch (err) {}
+      }
+
+      showStep(el, { text: st.text, button: st.button }, trigger);
+      document.addEventListener('click', onDocClick, true);
+      cancelFn = function () { end({ ok: false, cancelled: true, error: '已取消' }); };
+    });
+  }
+
+  function summarize(results) {
+    var lines = [];
+    for (var i = 0; i < results.length; i++) {
+      var r = results[i];
+      if (!r.ok) { lines.push((i + 1) + '. ✗ ' + (r.error || '失败') + (r.selector ? '（' + r.selector + '）' : '')); continue; }
+      if (r.clicked) {
+        lines.push((i + 1) + '. 用户点了（' + (r.via === 'button' ? '蒙版按钮' : '直接点了目标元素') + '），' +
+          (r.changed ? '页面有变化' : '页面没看到变化') + '；URL ' + r.url + '；标题 ' + r.title + (r.urlChanged ? '（已跳转）' : ''));
+      } else {
+        lines.push((i + 1) + '. 已展示（无按钮）' + (r.stayed ? '，留在屏幕上等你下一步' : '，接着进入下一步'));
+      }
+    }
+    return lines.join('\n');
+  }
+
+  /* 执行一条规划好的步骤线。
+     - 有按钮的步骤：阻塞，等用户点击（蒙版按钮 / 洞里的真实元素）并观察页面变化，等到了才进下一步；
+     - 无按钮的步骤：画完立即继续下一步（步骤线中间的无按钮步骤短暂停留片刻）；最后一步无按钮则留在屏幕上；
+     - 整层蒙版的生命周期 = Agent 一次 run：run 结束时由 sidepanel 发 mp:clear 统一清掉。 */
+  async function guide(args) {
+    args = args || {};
+    var steps = args.steps;
+    if (!Array.isArray(steps)) steps = args.selector ? [args] : [];
+    if (!steps.length) return { ok: false, message: 'steps 不能为空' };
+    if (steps.length > 8) steps = steps.slice(0, 8);
+    var results = [];
+    for (var i = 0; i < steps.length; i++) {
+      var st = steps[i] || {};
+      var r;
+      try { r = await runStep(st); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      r.step = i + 1;
+      r.selector = st.selector;
+      var isLast = i === steps.length - 1;
+      if (!r.clicked && r.ok) r.stayed = isLast;
+      results.push(r);
+      if (!r.ok) break; // 失败 / 取消：后面的步骤不再执行
+      // 步骤线中间的无按钮步骤：短暂停留让用户看清，再进入下一步（下一步的 showStep 会替换它）
+      if (!st.button && !isLast) await wait(st.dwell == null ? 700 : Math.max(0, Number(st.dwell) || 0));
+    }
+    return { ok: true, steps: results, message: '已执行 ' + results.length + '/' + steps.length + ' 步：\n' + summarize(results) };
+  }
+
+  /* 取消当前等待点击的步骤（切 tab / 用户点停止） */
+  function cancel() {
+    if (cancelFn) { var f = cancelFn; cancelFn = null; try { f(); } catch (e) {} }
+    clearStep();
+  }
+  /* 全部复位：取消 + 去 busy + 清 step */
+  function reset() {
+    cancel();
+    if (root) { dimEl.classList.remove('on'); pillEl.style.display = 'none'; }
+  }
+
+  function init() {
+    if (root) return;
+    ensure();
+  }
+
+  MP.Overlay = {
+    init: init,
+    setBusy: setBusy,
+    guide: guide,
+    cancel: cancel,
+    reset: reset,
+    _runStep: runStep,
+  };
+})();

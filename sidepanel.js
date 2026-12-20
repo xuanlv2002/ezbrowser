@@ -1,0 +1,770 @@
+// 侧边栏（Chrome 原生 Side Panel）：对话 UI + agent 循环。
+// 模型请求在这里直接流式发出（扩展页有 host_permissions，不受页面 CORS 限制）；
+// 工具在 content script 里执行（选择器定位、坐标实时测量），截图由 background 抓。
+(function () {
+  var DEFAULTS = { baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat' };
+  var MAX_STEPS = 12;
+  var SHOT_MAX_W = 1280;
+  var MAX_HISTORY = 16;
+
+  var settings = Object.assign({}, DEFAULTS);
+  var history = [];
+  var busy = false;
+  var turnId = 0;
+  var currentAbort = null;
+  var lastShot = null;
+  var emptyHTML = '';
+  var myTabId = null; // 本侧边栏所属的 tab（每个 tab 一个独立的侧边栏 Agent 窗口）
+  var myWindowId = null;
+  var runTabId = null; // 当前正在执行引导的 tab（停止/切换时要通知它收手）
+
+  var msgsBox = document.getElementById('msgs');
+  var input = document.getElementById('input');
+  var sendBtn = document.getElementById('send');
+  var pillModel = document.getElementById('pill-model');
+  var modelName = document.getElementById('model-name');
+  var settingsBox = document.getElementById('settings');
+
+  var TOOL_LABEL = {
+    guide: 'guide', list_elements: 'list_elements', read_text: 'read_text', highlight: 'highlight', arrow: 'arrow', label: 'label',
+    zoom: 'zoom', scroll_to: 'scroll_to', clear_marks: 'clear_marks', undo_mark: 'undo_mark', take_screenshot: 'take_screenshot',
+  };
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function scrollToEnd() { msgsBox.scrollTop = msgsBox.scrollHeight; }
+  function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; }
+
+  function mdToHtml(text) {
+    var s = String(text == null ? '' : text)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    s = s.replace(/```[^\n]*\n?([\s\S]*?)```/g, function (m, c) { return '<pre><code>' + c.replace(/\n$/, '') + '</code></pre>'; });
+    s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/^#{2,3}\s?(.+)$/gm, '<strong>$1</strong>');
+    // 简易无序列表：连续的 "- xxx" 行
+    s = s.replace(/(^|\n)((?:[-*] .+(?:\n|$))+)/g, function (m, pre, block) {
+      var items = block.trim().split('\n').map(function (l) { return '<li>' + l.replace(/^[-*] /, '') + '</li>'; }).join('');
+      return pre + '<ul>' + items + '</ul>';
+    });
+    s = s.replace(/\n/g, '<br>');
+    s = s.replace(/<\/ul><br>/g, '</ul>');
+    return s;
+  }
+
+  function addNote(text) {
+    var old = msgsBox.querySelector('.note');
+    if (old) old.remove();
+    var n = el('div', 'note', text);
+    msgsBox.appendChild(n);
+    scrollToEnd();
+  }
+
+  function addUser(text) {
+    var empty = document.getElementById('empty');
+    if (empty) empty.remove();
+    var b = el('div', 'msg user', text);
+    msgsBox.appendChild(b);
+    scrollToEnd();
+    return b;
+  }
+
+  function addTurn() {
+    var t = el('div', 'step');
+    msgsBox.appendChild(t);
+    scrollToEnd();
+    return t;
+  }
+
+  // ── 流式渲染 ──
+
+  // 一次模型回复的流式视图：reasoning → details.think，content → md，tool_calls 之后另起工具组
+  function createStreamView(turn) {
+    var think = null, thinkBody = null, md = null;
+    var pending = false;
+    var state = { content: '', reasoning: '' };
+
+    function ensureThink() {
+      if (think) return;
+      think = el('details', 'think');
+      var sum = el('summary', null, '思考中…');
+      thinkBody = el('div', 'think-body');
+      think.appendChild(sum); think.appendChild(thinkBody);
+      turn.appendChild(think);
+    }
+    function ensureMd() {
+      if (md) return;
+      md = el('div', 'md md-live');
+      turn.appendChild(md);
+    }
+    function render() {
+      pending = false;
+      if (state.reasoning) {
+        ensureThink();
+        thinkBody.textContent = state.reasoning;
+        thinkBody.scrollTop = thinkBody.scrollHeight;
+      }
+      if (state.content) {
+        ensureMd();
+        md.innerHTML = mdToHtml(state.content);
+      }
+      scrollToEnd();
+    }
+    function schedule() {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(render);
+    }
+    return {
+      update: function (acc) {
+        if (acc.reasoning) { state.reasoning = acc.reasoning; }
+        if (acc.content) { state.content = acc.content; }
+        schedule();
+      },
+      finish: function () {
+        if (pending) { pending = false; render(); }
+        if (think) {
+          var sum = think.querySelector('summary');
+          sum.textContent = '思考 · ' + state.reasoning.length + ' 字';
+        }
+        if (md) md.classList.remove('md-live');
+      },
+      drop: function () {
+        // 重试（去掉图片）前清掉这一轮已渲染的半成品
+        if (think) { think.remove(); think = null; }
+        if (md) { md.remove(); md = null; }
+        state.content = ''; state.reasoning = '';
+      },
+    };
+  }
+
+  // ── 工具块 / 工具组 ──
+
+  function argsSummary(name, a) {
+    if (!a || !Object.keys(a).length) return '';
+    if (name === 'guide') {
+      var st = a.steps || (a.selector ? [a] : []);
+      return st.length + ' 步：' + st.map(function (s) { return clip((s && (s.text || s.button)) || (s && s.selector) || '?', 10); }).join(' → ');
+    }
+    if (name === 'arrow') return (a.from || '?') + ' → ' + (a.to || '?');
+    if (name === 'label') return (a.selector || '?') + ' 「' + clip(a.text, 14) + '」';
+    if (name === 'highlight' || name === 'zoom' || name === 'scroll_to' || name === 'read_text') return a.selector || '';
+    if (name === 'list_elements') return a.filter ? 'filter=' + a.filter : '';
+    return JSON.stringify(a);
+  }
+
+  function createGroup(turn) {
+    var g = el('div', 'tgroup');
+    var bar = el('button', 'gbar');
+    bar.innerHTML = '<span class="spinner"></span><span class="dot" style="display:none"></span><span class="cnt"></span><span class="names"></span><span class="active"></span>';
+    var body = el('div', 'gbody');
+    g.appendChild(bar); g.appendChild(body);
+    bar.addEventListener('click', function () { g.classList.toggle('closed'); });
+    g._tools = [];
+    g._body = body;
+    g._bar = bar;
+    turn.appendChild(g);
+    scrollToEnd();
+    return g;
+  }
+
+  function refreshGroup(g) {
+    var names = {}, order = [], running = null, done = 0;
+    for (var i = 0; i < g._tools.length; i++) {
+      var t = g._tools[i];
+      var n = t.name;
+      if (!names[n]) { names[n] = 0; order.push(n); }
+      names[n]++;
+      if (t.state === 'running') running = n; else done++;
+    }
+    var list = order.map(function (n) { return names[n] > 1 ? n + ' ×' + names[n] : n; }).join('、');
+    g._bar.querySelector('.cnt').textContent = g._tools.length + ' 个工具调用';
+    g._bar.querySelector('.names').textContent = list;
+    g._bar.querySelector('.active').textContent = running ? '⚙ ' + running + ' 执行中…' : '';
+    g._bar.querySelector('.spinner').style.display = running ? '' : 'none';
+    g._bar.querySelector('.dot').style.display = running ? 'none' : '';
+  }
+
+  function addTool(g, name, args) {
+    var t = el('div', 'tool');
+    t.name = name; t.state = 'running';
+    var head = el('button', 'thead');
+    head.innerHTML = '<span class="arrow">▸</span><span class="spinner"></span><span class="tname"></span><span class="targs"></span><span class="preview"></span>';
+    head.querySelector('.tname').textContent = name;
+    head.querySelector('.targs').textContent = clip(argsSummary(name, args), 40);
+    var detail = el('div', 'detail');
+    var argsSec = el('div');
+    argsSec.innerHTML = '<span class="label">args</span>';
+    var argsPre = el('pre', null, JSON.stringify(args || {}, null, 2));
+    argsSec.appendChild(argsPre);
+    var resSec = el('div');
+    resSec.innerHTML = '<span class="label">result</span>';
+    var resPre = el('pre', null, '…');
+    resSec.appendChild(resPre);
+    detail.appendChild(argsSec); detail.appendChild(resSec);
+    t.appendChild(head); t.appendChild(detail);
+
+    head.addEventListener('click', function () {
+      t.classList.toggle('open');
+      head.querySelector('.arrow').textContent = t.classList.contains('open') ? '▾' : '▸';
+    });
+    g._body.appendChild(t);
+    g._tools.push(t);
+    refreshGroup(g);
+    scrollToEnd();
+    return t;
+  }
+
+  function finishTool(t, result) {
+    var ok = !!(result && result.ok);
+    t.state = ok ? 'done' : 'error';
+    var head = t.querySelector('.thead');
+    head.querySelector('.spinner').style.display = 'none';
+    var dot = el('span', ok ? 'dot' : 'err-tag', ok ? '' : 'error');
+    head.insertBefore(dot, head.querySelector('.tname'));
+    head.querySelector('.preview').textContent = clip((result && result.message) || '', 60);
+    t.querySelectorAll('.detail pre')[1].textContent = JSON.stringify(result, null, 2);
+    var g = t.parentElement && t.parentElement.parentElement;
+    if (g && g._tools) refreshGroup(g);
+  }
+
+  function parseArgs(raw) {
+    if (raw && typeof raw === 'object') return raw;
+    try { return JSON.parse(raw || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  // ── 通信 ──
+
+  function activeTab() {
+    return new Promise(function (resolve) {
+      chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+        resolve(tabs && tabs[0] ? tabs[0] : null);
+      });
+    });
+  }
+
+  var CONTENT_FILES = ['shared/tools-schema.js', 'content/dom.js', 'content/mask.js', 'content/overlay.js', 'content/tools.js', 'content/main.js'];
+
+  function injectContent(tabId) {
+    return chrome.scripting.executeScript({ target: { tabId: tabId }, files: CONTENT_FILES });
+  }
+
+  function sendTab(tabId, msg) {
+    return new Promise(function (resolve, reject) {
+      chrome.tabs.sendMessage(tabId, msg, function (r) {
+        if (!chrome.runtime.lastError) {
+          if (r === undefined) return reject(new Error('页面没有响应'));
+          return resolve(r);
+        }
+        // 页面在装扩展/重载之前就开着了：没有 content script，现场注入后重试
+        injectContent(tabId).then(function () {
+          chrome.tabs.sendMessage(tabId, msg, function (r2) {
+            if (chrome.runtime.lastError) return reject(new Error('无法在此页面运行：' + chrome.runtime.lastError.message));
+            if (r2 === undefined) return reject(new Error('页面没有响应'));
+            resolve(r2);
+          });
+        }, function (e) {
+          reject(new Error('无法在此页面运行：' + ((e && e.message) || e)));
+        });
+      });
+    });
+  }
+
+  function sendBg(msg) {
+    return new Promise(function (resolve, reject) {
+      chrome.runtime.sendMessage(msg, function (r) {
+        if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+        resolve(r);
+      });
+    });
+  }
+
+  // 给模型看的截图：缩到 ≤1280 宽 jpeg
+  async function capturePage() {
+    var r = await sendBg({ type: 'mp:capture' });
+    if (!r || !r.ok) throw new Error((r && r.error) || '截图失败');
+    var img = await new Promise(function (resolve, reject) {
+      var i = new Image();
+      i.onload = function () { resolve(i); };
+      i.onerror = function () { reject(new Error('截图解码失败')); };
+      i.src = r.dataUrl;
+    });
+    var scale = Math.min(1, SHOT_MAX_W / img.naturalWidth);
+    var w = Math.max(1, Math.round(img.naturalWidth * scale));
+    var h = Math.max(1, Math.round(img.naturalHeight * scale));
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d').drawImage(img, 0, 0, w, h);
+    return { url: c.toDataURL('image/jpeg', 0.72), w: w, h: h };
+  }
+
+  // ── 模型请求（流式） ──
+
+  function modelUrl() {
+    var base = String(settings.baseUrl || DEFAULTS.baseUrl).replace(/\/+$/, '');
+    return /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
+  }
+
+  function hasImages(messages) {
+    return messages.some(function (m) {
+      return Array.isArray(m.content) && m.content.some(function (p) { return p && p.type === 'image_url'; });
+    });
+  }
+
+  function stripImages(messages) {
+    return messages.map(function (m) {
+      if (!Array.isArray(m.content)) return m;
+      var text = m.content.filter(function (p) { return p && p.type !== 'image_url'; }).map(function (p) { return p.text || ''; }).join('\n');
+      return Object.assign({}, m, { content: text || '[图片已省略]' });
+    });
+  }
+
+  function applyDelta(acc, d) {
+    var ch = d.choices && d.choices[0];
+    if (!ch || !ch.delta) return;
+    var delta = ch.delta;
+    if (delta.content) acc.content += delta.content;
+    if (delta.reasoning_content) acc.reasoning += delta.reasoning_content;
+    if (delta.tool_calls) {
+      for (var i = 0; i < delta.tool_calls.length; i++) {
+        var tc = delta.tool_calls[i];
+        var slot = acc.toolCalls[tc.index];
+        if (!slot) slot = acc.toolCalls[tc.index] = { id: '', type: 'function', function: { name: '', arguments: '' } };
+        if (tc.id) slot.id = tc.id;
+        if (tc.function) {
+          if (tc.function.name) slot.function.name += tc.function.name;
+          if (tc.function.arguments) slot.function.arguments += tc.function.arguments;
+        }
+      }
+    }
+  }
+
+  // 发一次流式请求，返回 {content, reasoning, toolCalls}
+  async function streamOnce(payload, onUpdate, signal) {
+    var res = await fetch(modelUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + settings.apiKey },
+      body: JSON.stringify(Object.assign({ model: settings.model || DEFAULTS.model, temperature: 0.2, stream: true }, payload)),
+      signal: signal,
+    });
+    if (!res.ok) {
+      var text = await res.text();
+      var msgText = 'HTTP ' + res.status + '：' + String(text || '').slice(0, 300);
+      try { var j = JSON.parse(text); if (j.error) msgText = j.error.message || JSON.stringify(j.error); } catch (e) {}
+      var err = new Error(msgText);
+      err.status = res.status;
+      throw err;
+    }
+    var acc = { content: '', reasoning: '', toolCalls: [] };
+    var reader = res.body.getReader();
+    var dec = new TextDecoder();
+    var buf = '';
+    while (true) {
+      var chunk = await reader.read();
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, { stream: true });
+      var idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        var line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line || line.indexOf('data:') !== 0) continue;
+        var data = line.slice(5).trim();
+        if (!data || data === '[DONE]') continue;
+        try { applyDelta(acc, JSON.parse(data)); } catch (e) {}
+        if (onUpdate) onUpdate(acc);
+      }
+    }
+    var tcs = acc.toolCalls.filter(Boolean);
+    for (var t = 0; t < tcs.length; t++) if (!tcs[t].id) tcs[t].id = 'call_' + t;
+    return { content: acc.content, reasoning: acc.reasoning, toolCalls: tcs };
+  }
+
+  // 带图片回退的流式请求：模型不接受图片（400/422）→ 去图重试一次
+  async function callModel(payload, view, signal) {
+    var notice = '';
+    try {
+      var msg = await streamOnce(payload, function (acc) { view.update(acc); }, signal);
+      return { message: msg, notice: notice };
+    } catch (e) {
+      if (!e.status || (e.status !== 400 && e.status !== 422) || !hasImages(payload.messages)) throw e;
+      view.drop();
+      notice = '当前模型不接受图片输入，已去掉截图重试（如需看截图请换支持视觉的模型）';
+      var msg2 = await streamOnce(Object.assign({}, payload, { messages: stripImages(payload.messages) }), function (acc) { view.update(acc); }, signal);
+      return { message: msg2, notice: notice };
+    }
+  }
+
+  function buildSystem(info) {
+    return [
+      '你是 ezbrowser，一个常驻在浏览器右侧边栏的「页面引导 Agent」。你能读当前页面，可以在网页上画蒙版/高亮/箭头/文字，并带着用户一步步完成操作。',
+      '',
+      '工作方式（重要）：',
+      '1. 每次用户发言前，系统会先插入一条 <agent_status> 消息，告诉你当前所在的页面（标题、URL、视口、可交互元素清单）。直接用里面的 CSS 选择器，不要反复调用 list_elements。',
+      '2. 主力工具是 guide：一次传入你规划好的一条步骤线（steps 数组，1~6 步）。执行器会逐步演出：整页压暗 + 目标元素聚光开洞 + 文字标签 + 可选的一个按钮，不用你再逐次请求。',
+      '   - 带 button 的步骤：页面上出现按钮，点它 = 点目标元素本身（共享点击）。执行器会等用户点了，点击后自动观察页面变化（DOM 变动 / URL 跳转），把结果（第几步、用户是否点了、页面有无变化、新 URL）回传给你，再执行你规划的下一个步骤。',
+      '   - 不带 button 的步骤：画完立刻返回、留屏幕上不阻塞——你接着画下一步或继续思考（步骤线中间的无按钮步骤短暂停留后自动进下一步；最后一步无按钮则留在屏幕上）。',
+      '   - 蒙版的生命周期 = 你本次 run：run 结束（最终回答 / 用户停止 / 切 tab）时整层蒙版和标注统一清掉。所以想给用户留一个收尾状态时，收尾步骤用带按钮的（如「知道了」）。',
+      '   - 先规划再执行：一次尽量把整条路径给出（1~4 步）。注意点击可能让页面跳转或重绘，后面步骤的选择器可能失效：不确定的地方少规划，等结果回来再重新规划。',
+      '   - 每步最多一个按钮。某一步失败（找不到元素）或被打断，执行器会中断这条步骤线并把已执行的结果回给你。',
+      '   - 执行期间页面被蒙版锁住，用户只能点你高亮的洞/按钮；点了蒙版空白处按钮会抖一下提醒。',
+      '3. 补充工具：highlight / arrow / label / zoom 画静态标注，scroll_to 滚动，read_text 读文本，take_screenshot 再看一眼。',
+      '4. 标注文字简短（≤16 字）。每轮结束时用 1~3 句话告诉用户现在在做什么，用用户的语言。',
+      '5. 颜色：red orange yellow green blue purple pink white black；anim：none / blink / pulse / dash（仅 highlight、arrow）。',
+      '6. 位置由页面实时测量（CSS 选择器锚定），不要自己估算像素坐标，也不要从截图里量。',
+      '',
+      'current_page: ' + info.title + ' | ' + info.url,
+    ].join('\n');
+  }
+
+  // 每次 user 发言前插入的 <agent_status>（user 角色）：告诉 Agent 现在处在哪个页面
+  function agentStatus(info) {
+    var vp = info.vp || {};
+    var lines = ['<agent_status>'];
+    lines.push('你当前所在的页面：' + (info.title || '（无标题）'));
+    lines.push('URL：' + (info.url || ''));
+    lines.push('视口：' + (vp.w || 0) + '×' + (vp.h || 0) + ' CSS 像素，滚动 (' + Math.round(vp.scrollX || 0) + ', ' + Math.round(vp.scrollY || 0) + ')，文档总高 ' + (vp.docH || 0));
+    if (info.elements && info.elements.length) {
+      lines.push('当前视口可交互元素（标签 [CSS 选择器] @x,y 宽×高 "文本"，可直接把选择器交给 guide）：');
+      for (var i = 0; i < info.elements.length; i++) lines.push(info.elements[i]);
+    }
+    lines.push('</agent_status>');
+    return lines.join('\n');
+  }
+
+  // ── agent 循环 ──
+
+  function getTab(tabId) {
+    return new Promise(function (resolve) {
+      try { chrome.tabs.get(tabId, function (t) { void chrome.runtime.lastError; resolve(t || null); }); } catch (e) { resolve(null); }
+    });
+  }
+
+  // 页面跳转后 URL 会晚于消息通道断开才生效：轮询等一等
+  async function waitTabMoved(tabId, oldUrl, timeoutMs) {
+    var deadline = Date.now() + (timeoutMs || 1500);
+    while (Date.now() < deadline) {
+      var t = await getTab(tabId);
+      if (t && t.url && t.url !== oldUrl) return t;
+      await sleep(80);
+    }
+    return null;
+  }
+
+  // 新页面加载时内容脚本可能还没注册/未注入：重试几次拿页面信息
+  async function pullInfo(tabId) {
+    for (var k = 0; k < 12; k++) {
+      try { return await sendTab(tabId, { type: 'mp:info' }); } catch (e) { await sleep(150); }
+    }
+    return null;
+  }
+
+  async function runTurn(text, turn, tabId, myTurn, signal) {
+    var info;
+    try { info = await sendTab(tabId, { type: 'mp:info' }); }
+    catch (e) { throw new Error('无法访问当前页面：' + e.message); }
+
+    var msgs = [{ role: 'system', content: buildSystem(info) }].concat(history);
+    // 新对话：清掉上一次留下的蒙版与标注（画完不常驻）
+    try { await sendTab(tabId, { type: 'mp:clear' }); } catch (e) {}
+    // 每次 user 发言前先插一条 <agent_status>（user 角色）：把当前页面交底给 Agent
+    msgs.push({ role: 'user', content: agentStatus(info) });
+
+    function busyTab(on, label) {
+      return sendTab(tabId, { type: 'mp:busy', on: on, text: label }).catch(function () {});
+    }
+
+    // 不再在发消息时附带页面截图（需要看页面时由 Agent 调 take_screenshot）
+    msgs.push({ role: 'user', content: text });
+
+    var finalText = '';
+    var done = false;
+    runTabId = tabId;
+
+    try {
+      for (var step = 0; step < MAX_STEPS; step++) {
+        if (myTurn !== turnId) return;
+        // 思考期间给页面套一层遮罩（禁止点击），别让页面在等的时候被点乱
+        await busyTab(true, 'AI 正在思考…');
+        if (myTurn !== turnId) return;
+        var view = createStreamView(turn);
+        var r = await callModel({ messages: msgs, tools: window.MP.toolSchemas }, view, signal);
+        view.finish();
+        if (myTurn !== turnId) return;
+        if (r.notice) addNote(r.notice);
+        var msg = r.message;
+        var tcs = msg.toolCalls || [];
+
+        if (!tcs.length) {
+          finalText = msg.content || '';
+          done = true;
+          break;
+        }
+
+        await busyTab(false);
+        msgs.push({ role: 'assistant', content: msg.content || '', tool_calls: tcs });
+
+        // 每步的工具归本步新建的组：思考/正文按时间顺序排在它们前面
+        var g = createGroup(turn);
+
+        var needShot = false;
+        var stopped = false;
+        var navigated = false;
+        for (var i = 0; i < tcs.length; i++) {
+          if (myTurn !== turnId) return;
+          var tc = tcs[i];
+          var name = tc.function && tc.function.name;
+          var args = parseArgs(tc.function && tc.function.arguments);
+          var toolEl = addTool(g, TOOL_LABEL[name] || name || 'tool', args);
+          var result;
+          try { result = await sendTab(tabId, { type: 'mp:run', name: name, args: args }); }
+          catch (e) {
+            // 引导里的点击可能让页面整页跳转，消息通道断了——那就是「页面跳走了」
+            var moved = await waitTabMoved(tabId, info.url, 1500);
+            if (moved) {
+              navigated = true;
+              result = { ok: true, navigated: true, url: moved.url, title: moved.title, message: '页面已跳转到：' + moved.url + '（这条步骤线被跳转打断，后续步骤未执行）' };
+            } else {
+              result = { ok: false, message: e.message };
+            }
+          }
+          if (myTurn !== turnId) return;
+          finishTool(toolEl, result);
+          msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+          if (result && (result.drew || result.shot)) needShot = true;
+          if (name === 'guide') {
+            needShot = true;
+            var sres = result && result.steps;
+            if (result && result.navigated) {
+              stopped = true; // 页面已跳转：这条步骤线到此为止，先回模型
+            } else if (!sres || !sres.length) {
+              stopped = true; // 失败 / 被取消：后面的工具调用不再执行，先回模型
+            } else {
+              var lastRes = sres[sres.length - 1];
+              if (!lastRes.ok || lastRes.cancelled) stopped = true;
+            }
+          }
+          if (stopped) break;
+        }
+
+        if (myTurn !== turnId) return;
+        if (stopped) {
+          /* 注意：这里不是结束 run——引导失败/取消/被跳转打断，都把结果回给模型让它继续 loop
+             （之前这里写成了 done=true; break;，导致点完按钮跳转后 Agent 停住不继续）。*/
+          if (navigated) {
+            // 页面已换：重新拿新页面的信息，再以 <agent_status> 把新页面交底给模型
+            var ni = await pullInfo(tabId);
+            if (ni) {
+              info = ni;
+              msgs.push({ role: 'user', content: agentStatus(ni) });
+            }
+          }
+        }
+        if (needShot) {
+        await sleep(80);
+        if (navigated) {
+          // 新页面还在加载：等一等再截，不然截到的是白屏
+          var dl = Date.now() + 5000;
+          while (Date.now() < dl) {
+            var nt = await getTab(tabId);
+            if (nt && nt.status === 'complete') break;
+            await sleep(150);
+          }
+          await sleep(120);
+        }
+        var s = null;
+        try { s = await capturePage(); } catch (e) { addNote('截图失败：' + e.message); }
+        if (s) {
+          lastShot = s;
+          msgs.push({
+            role: 'user',
+            content: [
+              { type: 'text', text: '[自动截图：操作后的当前页面 ' + s.w + '×' + s.h + ' 像素]' },
+              { type: 'image_url', image_url: { url: s.url } },
+            ],
+          });
+        } else {
+          msgs.push({ role: 'user', content: '[截图失败，无法查看绘制结果]' });
+        }
+      }
+    }
+
+    if (myTurn !== turnId) return;
+    if (!done) {
+      var view2 = createStreamView(turn);
+      var rr = await callModel({ messages: msgs, tools: [] }, view2, signal);
+      view2.finish();
+      finalText = rr.message.content || '';
+      if (rr.notice) addNote(rr.notice);
+      if (!finalText) addNote('已到最大步数（' + MAX_STEPS + '），先停在这里。');
+    }
+
+    history.push({ role: 'user', content: text });
+    history.push({ role: 'assistant', content: finalText || '（已在页面上标注）' });
+    if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+    } finally {
+      if (myTurn === turnId) {
+        runTabId = null;
+        // 蒙版生命周期 = Agent 一次 run：run 结束（最终回答 / 出错 / 到达上限）就把蒙版、聚光、标注整层清掉
+        sendTab(tabId, { type: 'mp:clear' }).catch(function () {});
+      }
+    }
+  }
+
+  async function sendText(raw) {
+    var text = String(raw == null ? '' : raw).trim();
+    if (!text || busy) return;
+    if (!settings.apiKey) { openSettings(); addNote('先点右上角 ⚙ 填 API Key'); return; }
+    var tab = await activeTab();
+    if (!tab || tab.id == null || /^(chrome|edge|about|devtools)/.test(tab.url || '')) {
+      addNote('当前标签页不支持（浏览器内置页面或商店页）');
+      return;
+    }
+    if (/^file:/.test(tab.url || '')) {
+      addNote('file:// 页面：请到 chrome://extensions → ezbrowser 详情里打开「允许访问文件网址」，或换成普通 http(s) 页面');
+      return;
+    }
+    input.value = '';
+    fitInput();
+    addUser(text);
+    busy = true;
+    updateSendBtn();
+    var turn = addTurn();
+    var myTurn = ++turnId;
+    currentAbort = new AbortController();
+    try {
+      await runTurn(text, turn, tab.id, myTurn, currentAbort.signal);
+    } catch (e) {
+      if (myTurn === turnId && e.name !== 'AbortError') addNote('出错了：' + ((e && e.message) || e));
+    } finally {
+      if (myTurn === turnId) {
+        busy = false;
+        currentAbort = null;
+        updateSendBtn();
+      }
+    }
+  }
+
+  function clearChat() {
+    if (busy) {
+      turnId++;
+      if (currentAbort) { try { currentAbort.abort(); } catch (e) {} }
+      currentAbort = null;
+      busy = false;
+      updateSendBtn();
+    }
+    history = [];
+    lastShot = null;
+    msgsBox.innerHTML = emptyHTML;
+    bindSug();
+  }
+
+  function stopTurn(note) {
+    turnId++;
+    if (currentAbort) { try { currentAbort.abort(); } catch (e) {} }
+    currentAbort = null;
+    var tabId = runTabId;
+    runTabId = null;
+    if (tabId != null) {
+      // 通知页面：取消等待中的引导步骤 + 撤掉遮罩 + 清掉标注（停止 = run 结束）
+      chrome.tabs.sendMessage(tabId, { type: 'mp:clear' }, function () { void chrome.runtime.lastError; });
+    }
+    busy = false;
+    updateSendBtn();
+    addNote(note || '已停止');
+  }
+
+  function updateSendBtn() {
+    sendBtn.disabled = busy ? false : !input.value.trim();
+    sendBtn.classList.toggle('stop', busy);
+    sendBtn.title = busy ? '停止' : '发送 (Enter)';
+    sendBtn.innerHTML = busy
+      ? '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-5 5 5"/></svg>';
+  }
+
+  function fitInput() {
+    input.style.height = 'auto';
+    input.style.height = (input.value ? Math.min(160, Math.max(22, input.scrollHeight)) : 22) + 'px';
+  }
+
+  // ── 设置 ──
+
+  function openSettings() {
+    settingsBox.classList.remove('hidden');
+    document.getElementById('set-base').value = settings.baseUrl;
+    document.getElementById('set-key').value = settings.apiKey;
+    document.getElementById('set-model').value = settings.model;
+  }
+
+  function saveSettings() {
+    settings.baseUrl = document.getElementById('set-base').value.trim() || DEFAULTS.baseUrl;
+    settings.apiKey = document.getElementById('set-key').value.trim();
+    settings.model = document.getElementById('set-model').value.trim() || DEFAULTS.model;
+    settingsBox.classList.add('hidden');
+    modelName.textContent = settings.model;
+    saveStorage();
+  }
+
+  function saveStorage() {
+    var o = {};
+    // 保存设置（附截图功能已移除）
+    o.maskpilot = { baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model };
+    chrome.storage.local.set(o);
+  }
+
+  function bindSug() {
+    msgsBox.querySelectorAll('.sug').forEach(function (btn) {
+      btn.addEventListener('click', function () { sendText(btn.dataset.sug); });
+    });
+  }
+
+  function init() {
+    emptyHTML = msgsBox.innerHTML;
+    sendBtn.addEventListener('click', function () {
+      if (busy) { stopTurn(); return; }
+      sendText(input.value);
+    });
+    input.addEventListener('input', function () { fitInput(); updateSendBtn(); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) sendText(input.value); }
+    });
+    bindSug();
+    pillModel.addEventListener('click', openSettings);
+    document.getElementById('btn-settings').addEventListener('click', openSettings);
+    document.getElementById('set-close').addEventListener('click', function () { settingsBox.classList.add('hidden'); });
+    document.getElementById('set-save').addEventListener('click', saveSettings);
+    document.getElementById('btn-newchat').addEventListener('click', clearChat);
+    document.getElementById('btn-clear').addEventListener('click', async function () {
+      var tab = await activeTab();
+      if (tab && tab.id != null) { try { await sendTab(tab.id, { type: 'mp:clear' }); } catch (e) { addNote(e.message); } }
+    });
+    updateSendBtn();
+
+    // 每个 tab 一个侧边栏 Agent 窗口：记下本面板所属的 tab / 窗口；切到别的 tab 就停止本页正在执行的 Agent
+    activeTab().then(function (t) { if (t && t.id != null) myTabId = t.id; });
+    try {
+      chrome.windows.getCurrent(function (w) { if (w && w.id != null) myWindowId = w.id; });
+    } catch (e) {}
+    try {
+      chrome.tabs.onActivated.addListener(function (info) {
+        if (myWindowId != null && info.windowId !== myWindowId) return;
+        if (myTabId != null && info.tabId !== myTabId && busy) {
+          stopTurn('切到了别的标签页，本页的 Agent 已停止');
+        }
+      });
+    } catch (e) {}
+
+    chrome.storage.local.get('maskpilot', function (r) {
+      if (r && r.maskpilot) settings = Object.assign({}, DEFAULTS, r.maskpilot);
+      modelName.textContent = settings.model;
+      if (!settings.apiKey) openSettings();
+    });
+  }
+
+  init();
+})();

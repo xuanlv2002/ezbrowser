@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.3.0 — 2026-12-20
+
+### 新增
+- `guide(steps[])` 步骤线引导工具：一次调用执行整条规划（1~8 步），整页压暗 + 目标元素聚光开洞 + 文字标签 + 可选一个按钮。
+- 共享点击：带 `button` 的步骤，点蒙版按钮 = 点击目标元素本身；点击后自动用 MutationObserver / URL 轮询观察页面变化，结果回传模型后继续下一步。
+- 引导蒙版层 `content/overlay.js`：busy 遮罩（AI 思考/执行中禁止点击）、聚光挖洞、标签/按钮自动避让视口边缘、目标元素滚动跟随、点击遮罩空白处按钮抖动提醒。
+- 每个 tab 一个独立的侧边栏 Agent 窗口（`sidePanel.setOptions` 按 tab 绑定）；切到其他 tab 停止本页正在执行的 Agent。
+- `<agent_status>`：每次 user 发言前自动插入一条 user 角色的页面状态（标题 / URL / 视口 / 视口内可交互元素紧凑索引）。
+- 页面跳转后自动取新页面信息重新交底给模型，继续循环。
+
+### 变更
+- 蒙版生命周期 = Agent 一次 run：无按钮步骤画完立即返回、留在屏幕上（下一步替换）；run 结束（最终回答 / 停止 / 切 tab）统一清掉。
+- 移除「附截图」开关：发消息时不再附带页面截图（需要看页面时由 Agent 调 `take_screenshot`）。
+- `list_elements` 只返回视口内元素，与 `<agent_status>` 共用元素收集与索引逻辑。
+- `content/mask.js` 的标注层 z-index 降到引导蒙版层之下。
+
+### 修复
+- 引导点击导致整页跳转后 Agent 停住不继续 loop（`stopped` 被误当成 run 结束）。
+- 跳转后截图截到白屏（等 `tab.status === 'complete'` 再截）。
+
+## 0.2.0
+
+- 原生 Side Panel（压缩页面宽度不遮挡）+ 全屏透明 canvas 标注层。
+- 工具：`list_elements` / `read_text` / `highlight` / `arrow` / `label` / `zoom` / `scroll_to` / `clear_marks` / `undo_mark` / `take_screenshot`。
+- 选择器锚定 DOM 元素、实时测量矩形；滚动 / 重排自动重绘；绘制后自动截图回传模型。
+- 流式对话、tool block 折叠组、截图自检闭环（最多 12 步）。
+
+## 0.1.0
+
+- 初版：侧边栏对话 + 蒙版基础绘制。
