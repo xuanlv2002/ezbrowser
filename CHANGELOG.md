@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 新增
+- 所有 tab 共用一个会话框：侧边栏改为按窗口共享（background 用全局 `sidePanel.setOptions({ path, enabled })`，不再按 tab 绑定）；会话历史存 `chrome.storage.local` 的 `ezbrowser.session`（`history` + `contextUsage`），面板启动/重载时恢复并可重新渲染对话记录，`storage.onChanged` 同步其它窗口的写入。切 tab 不换会话；Agent 总是操作当前激活的 tab。
+- 「点击开新标签页」支持（target=_blank / window.open）：点击后原页面变后台 → content script 用 `visibilitychange` 立即结束这一步（`hidden:true`，步骤线 break）；sidepanel 用 `chrome.tabs.onCreated` 记录的新 tab 识别并接管（切到新 tab → 等加载完 → 重取 `mp:info` → 补一条新标签页的 `<agent_status>`），结果标记 `openedTab:true` 回给模型继续。
+
 ### 文档
 - 新增讲解图：`docs/assets/agent-loop.svg`（runTurn 循环）、`docs/assets/guide-lifecycle.svg`（guide 步骤线生命周期）、`docs/assets/tools-map.svg`（工具地图）；`docs/ARCHITECTURE.md` 里的 ASCII 代码块换成图片 + 详细表格（Agent 循环逐步说明、工具清单参数/返回）。
 

@@ -30,8 +30,8 @@
   <text x="92" y="232" font-size="20" fill="#1f2937">· 模型请求（流式 SSE）</text>
   <text x="92" y="268" font-size="20" fill="#1f2937">· 对话历史 + 上下文用量</text>
   <text x="92" y="304" font-size="20" fill="#1f2937">· 设置 / 模型 / API Key</text>
-  <text x="92" y="358" font-size="16" fill="#475569">每个 tab 一个独立的侧边栏实例</text>
-  <text x="92" y="386" font-size="16" fill="#475569">切走 tab → 自动停止本页 Agent</text>
+  <text x="92" y="358" font-size="16" fill="#475569">所有 tab 共用一个会话框（按窗口共享）</text>
+  <text x="92" y="386" font-size="16" fill="#475569">切走 tab → 停掉 Agent；历史存 storage 同步</text>
   <g filter="url(#sketch2)">
     <rect x="300" y="400" width="140" height="44" rx="14" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
   </g>
@@ -57,7 +57,7 @@
     <line x1="443" y1="586" x2="797" y2="586" stroke="#2b2b2b" stroke-width="2" stroke-dasharray="2 8" stroke-linecap="round"/>
   </g>
   <text x="447" y="570" font-size="25" font-weight="700" fill="#166534">background（service worker）</text>
-  <text x="447" y="626" font-size="20" fill="#1f2937">· 按 tab 绑定 sidePanel</text>
+  <text x="447" y="626" font-size="20" fill="#1f2937">· 全局 sidePanel（一个窗口一个会话）</text>
   <text x="447" y="662" font-size="20" fill="#1f2937">· 截图 captureVisibleTab</text>
 
   <!-- ============ 连线：sidepanel ↔ content ============ -->

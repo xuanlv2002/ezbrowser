@@ -92,9 +92,9 @@
     <rect x="560" y="460" width="420" height="120" rx="16" fill="#ffe4e6" stroke="#2b2b2b" stroke-width="2.6"/>
   </g>
   <text x="582" y="490" font-size="17" font-weight="700" fill="#9f1239">guide 结果特殊处理</text>
-  <text x="582" y="516" font-size="15" fill="#1f2937">· 页面跳转（navigated）= 通道断了但成功</text>
-  <text x="582" y="540" font-size="15" fill="#1f2937">　→ 等 URL → 等页面 complete → 重取 mp:info</text>
-  <text x="582" y="562" font-size="15" fill="#1f2937">　→ 补一条 &lt;agent_status&gt;，继续循环</text>
+  <text x="582" y="516" font-size="15" fill="#1f2937">· 页面跳转 navigated：等 complete → 重取 info</text>
+  <text x="582" y="540" font-size="15" fill="#1f2937">· 点击开了新标签页 openedTab：接管新 tab，同左</text>
+  <text x="582" y="562" font-size="15" fill="#1f2937">· 两种情况都：补一条 &lt;agent_status&gt;，继续循环</text>
 
   <g filter="url(#sk)">
     <rect x="560" y="606" width="420" height="96" rx="16" fill="#ffe4e6" stroke="#2b2b2b" stroke-width="2.6"/>
@@ -108,7 +108,7 @@
 
   <!-- 回环箭头 -->
   <path d="M960 706 C 1160 700, 1160 420, 990 372" fill="none" stroke="#0f766e" stroke-width="2.8" stroke-linecap="round" marker-end="url(#ah)"/>
-  <text x="900" y="696" font-size="15" fill="#0f766e" font-weight="700">下一轮 step：结果 + 截图已就位</text>
+  <text x="1006" y="536" font-size="14" fill="#0f766e" font-weight="700">下一轮 step</text>
 
   <!-- finally -->
   <g filter="url(#sk)">

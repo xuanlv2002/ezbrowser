@@ -4,8 +4,8 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 
 ![ezbrowser 架构](assets/architecture.svg)
 
-- **src/background.js（service worker）**：`chrome.sidePanel.setOptions({ tabId, path: 'src/sidepanel.html', enabled })` 给每个 tab 绑定一个独立的侧边栏（= 一个 tab 一个 Agent 窗口）；处理 `mp:capture` 截图消息。
-- **src/sidepanel.js**：agent 循环（`runTurn`）、流式模型请求（SSE）、对话 UI、设置。每个侧边栏记下自己的 `tabId`，监听 `chrome.tabs.onActivated`：切走 tab → 停止本页正在跑的一轮（通知 content 取消 + 清蒙版）。
+- **src/background.js（service worker）**：全局配置 `chrome.sidePanel.setOptions({ path: 'src/sidepanel.html', enabled: true })`（不带 tabId）——同一窗口内所有 tab 共用同一个侧边栏文档，没有 per-tab 选项；处理 `mp:capture` 截图消息。
+- **src/sidepanel.js**：agent 循环（`runTurn`）、流式模型请求（SSE）、对话 UI、设置、共享会话。Agent 总是操作「当前激活的 tab」：`sendText` 时用 `activeTab()` 拿当前 tab 作为 `runTabId`；监听 `chrome.tabs.onActivated`：切到别的 tab（且不是 Agent 刚打开的新标签页）→ 停掉正在跑的一轮（通知 content 取消 + 清蒙版），会话历史保留。
 - **content script**（`src/content/*`，按以下顺序注入）：
   1. `src/shared/tools-schema.js`：工具 schema（与 sidepanel 共用）
   2. `src/content/dom.js`：深查询（穿透 shadow DOM / 同源 iframe）、`absRect`、`selectorOf`
@@ -49,15 +49,31 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 | ④ 执行工具 | `mp:busy(false)` → 逐个 `mp:run` | 结果作为 `role:tool` 推回 messages；绘制类工具自动附一张 `[自动截图]` user 消息（`capturePage()`，缩到 ≤1280px JPEG） |
 | ⑤ 回到 ① | 下一轮模型调用 | 模型带着工具结果与截图继续规划 |
 
+**共享会话（所有 tab 共用一个会话框）**
+
+- 侧边栏按窗口共享（全局 `setOptions` 不绑 tab）→ 同一窗口的 tab 切换时面板文档不换，`history` 天然共享。
+- 另外把会话持久化到 `chrome.storage.local` 的 `ezbrowser.session`：`{ history, contextUsage, updatedAt, writer }`。
+  - `saveSession()`：每轮历史入栈 / `usage` 刷新 / 新对话时写入；`write: INSTANCE_ID` 用来区分自己写的与别的实例写的。
+  - 启动时 `storage.local.get(['maskpilot', 'ezbrowser.session'])` 恢复历史 + 用量，非空则 `restoreTranscript()` 把对话记录渲染回来。
+  - `storage.onChanged`：别的窗口（或别的面板实例）写入时同步历史 + 重新渲染。
+
+**新标签页接管（点了会开新标签页的按钮）**
+
+1. 点击后原页面变后台 → `overlay.js` 的 `visibilitychange` 监听立刻结束这一步：`{ ok:true, clicked:true, hidden:true, changed:false }`，guide 步骤线 break（后续步骤不在原 tab 上执行）。
+2. `chrome.tabs.onCreated` 持续记录最近创建的 tab（`recentTabs`：`{id, windowId, openerTabId, ts}`，保留 15s）。
+3. guide 返回后，`takeOpenedTab(runTabId, toolStartedAt)` 找匹配（`openerTabId === 原 tab` 或同窗口新建）→ 消费掉；`chrome.tabs.onActivated` 期间也不把这个新 tab 当成「用户切走」去 stopTurn。
+4. 接管：`tabId = runTabId = 新 tab` → `waitTabComplete` 等加载完 → 结果替换为 `{ ok:true, openedTab:true, tabId, url, title, message }` → 与整页跳转同一个分支：`pullInfo` 重取 `mp:info` → 补一条新标签页的 `<agent_status>` → 继续循环。
+
 **guide 的特殊收尾**
 
 - **页面跳转（navigated）**：点带 button 的步骤时整页导航 → 当前页 content script 被销毁，`sendTab` 的 Promise 被 reject。`waitTabMoved` 轮询 `chrome.tabs.get` 确认 URL 已变 → 记为 `{ ok:true, navigated:true, url, title }`，这条步骤线断开（`stopped`），等 `tab.status === 'complete'` → `pullInfo` 重新取 `mp:info` → 补一条 `<agent_status>` → **继续循环**让模型在新页面上继续规划。
+- **打开新标签页（openedTab）**：见上。同样 `stopped`、补 `<agent_status>` 后继续循环。
 - **失败 / 被取消**：同样 `stopped`，把结果回给模型让它继续——**不是结束 run**。
 
 **出口**
 
 - 正常完成：最终回答入 `history` → `finally` 里 `mp:clear`。
-- 用户点停止 / 切到别的 tab（`chrome.tabs.onActivated`）：`stopTurn()` → `turnId++`、`abort()`、向页面发 `mp:clear`（取消等待中的引导步骤 + 撤遮罩 + 清标注）。
+- 用户点停止 / 切到别的 tab（`chrome.tabs.onActivated`，且不是 Agent 点开的新标签页）：`stopTurn()` → `turnId++`、`abort()`、向页面发 `mp:clear`（取消等待中的引导步骤 + 撤遮罩 + 清标注）。会话历史不丢，在新 tab 继续聊天即可。
 - 页面在扩展装/重载前已开着：`sendTab` 收到 `lastError` 时用 `chrome.scripting.executeScript` 现场注入 `CONTENT_FILES`（6 个文件）再重试。
 
 ## guide 步骤线
@@ -72,7 +88,7 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 | 进视口 | 不在视口里 → `scrollIntoView({ block:'center', behavior:'instant' })` + 等 3 帧 |
 | 无 button | `showStep(el, { text })` 后 **立即返回** `{ drawn:true, stayed:isLast }`：步骤线中间停 `max(1600, 600 + 110×字数)` ms（`step.dwell` 可覆盖）自动进下一步；最后一步留在屏幕上 |
 | 有 button | `showStep(el, { text, button }, trigger)` 后阻塞等用户：点蒙版按钮 → `el.click()`；或直接点洞里的真实元素 → 两者都进入「观察」 |
-| 观察 | `MutationObserver`（忽略自己 UI 的变动，变化后静默 260ms 才算稳定）+ URL 轮询 80ms + 硬超时 1800ms → resolve `{ ok, clicked:true, via, changed, urlChanged, url, title, ms }` |
+| 观察 | `MutationObserver`（忽略自己 UI 的变动，变化后静默 260ms 才算稳定）+ URL 轮询 80ms + 硬超时 1800ms + `visibilitychange`（页面变后台→提前结束）→ resolve `{ ok, clicked:true, via, changed, urlChanged, hidden?, url, title, ms }`；`hidden:true` 时 guide 步骤线 break |
 | 汇总 | 全部步骤结果按步骤序组成 `steps[]`，`message` 是每步一行的人读摘要；任一步失败/取消即 break |
 
 - **同一时刻屏上只有一步**：`showStep` 开头 `clearStep`，是替换而不是叠加。
@@ -107,6 +123,7 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 ## 模型与设置
 
 - 设置存 `chrome.storage.local`，key 仍为 `maskpilot`（兼容历史配置）。字段：`baseUrl` / `apiKey` / `model` / `contextWindow`（默认 128000，仅用于用量显示）。
+- 共享会话存 `ezbrowser.session`：`{ history, contextUsage, updatedAt, writer }`。
 - 上下文用量：请求带 `stream_options: { include_usage: true }`，流末尾的 `usage`（prompt + completion）刷新工具栏的圆环 + `已用 / 窗口`；新对话归零。
 - 默认 Base URL `https://api.deepseek.com/v1`，模型 `deepseek-chat`；`stream: true` 读 SSE，兼容 `reasoning_content`。
 - 模型不接受图片（400/422）时去掉图片重试一次并提示。

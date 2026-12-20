@@ -2,7 +2,7 @@
 
 > 让 AI 在你的浏览器页面上「领着做」——常驻侧边栏的引导 Agent + 聚光蒙版 + 共享点击按钮。
 
-一个纯前端的 Chrome MV3 扩展，没有后端：每个 tab 一个独立的侧边栏 Agent 窗口；Agent 先读当前页面、规划一条步骤线，再用 `guide` 逐步演出——整页压暗、目标元素聚光开洞、文字标签、可选的按钮；点按钮 = 点真实元素本身（共享点击），点击后自动观察页面变化把结果回给 Agent，继续下一步。
+一个纯前端的 Chrome MV3 扩展，没有后端：一个窗口一个共享的侧边栏会话框（所有 tab 共用同一份会话历史）；Agent 操作当前激活的 tab——先读页面、规划一条步骤线，再用 `guide` 逐步演出：整页压暗、目标元素聚光开洞、文字标签、可选的按钮；点按钮 = 点真实元素本身（共享点击），点击后自动观察页面变化把结果回给 Agent，继续下一步。
 
 ```text
 你：帮我登录这个网站
@@ -16,7 +16,8 @@ Agent → 先点亮「邮箱」输入框，说“先填邮箱”
 - **共享点击**：蒙版上的按钮和页面里的真实元素绑定同一个点击；点完立刻用 MutationObserver + URL 轮询观察页面变化（260ms 静默 / 80ms 轮询 / 1.8s 硬超时），结果回传给 Agent 再走下一步。
 - **不卡在「无按钮」上**：无按钮步骤画完立即返回、留在屏上；步骤线中间按文字长度停留阅读时间，最后一步留在屏上；**蒙版生命周期 = Agent 一次 run**，run 结束（最终回答 / 停止 / 切 tab）统一清掉。
 - **思考期遮罩**：等模型思考时给页面叠一层「AI 正在思考」遮罩禁止点击，上一次画出的那步仍保留可见。
-- **每个 tab 一个 Agent 窗口**：`sidePanel.setOptions` 按 tab 绑定侧边栏；切到别的 tab 自动停掉本页正在跑的 Agent。
+- **所有 tab 共用一个会话**：侧边栏按窗口共享（全局 `sidePanel.setOptions`，不绑 tab），会话历史存在 `chrome.storage.local`（`ezbrowser.session`）并在面板间同步；切 tab 不换会话，Agent 总是操作当前激活的 tab；切到别的 tab 就停掉正在跑的 Agent（历史保留，可在新 tab 继续聊）。
+- **点击开新标签页也不断线**：点击（target=_blank / window.open）后原页面变后台 → content script 提前结束这一步（`hidden:true`）；扩展检测到新标签页并自动接管（切到新 tab、等加载完、重取页面信息、补一条 `<agent_status>`），Agent 在新标签页继续规划。
 - **`<agent_status>`**：每次发言前自动插一条 user 角色消息，带当前页面（标题 / URL / 视口 / 视口内可交互元素紧凑索引），Agent 不用反复调 `list_elements`。
 - **页面跳转不断线**：整页导航后消息通道会断（content script 被销毁）——自动等新页面加载、重取页面信息、补一条 `<agent_status>`，Agent 在新页面继续规划。
 - **上下文窗口用量**：工具栏显示「圆环 + 已用 / 窗口」（按模型返回的 `usage` 实时刷新），70% / 90% 变色提醒，点击可改窗口大小。
@@ -43,12 +44,12 @@ Agent → 先点亮「邮箱」输入框，说“先填邮箱”
 
 ## 使用
 
-- 点扩展图标：开侧边栏（每个 tab 一个独立的侧边栏 Agent 窗口）。
+- 点扩展图标：开侧边栏（一个窗口一个共享会话框，切换 tab 不换会话）。
 - 侧边栏直接提问：如「帮我登录这个网站」「圈出这个页面的重点并逐个说明」「把主要按钮都标出来」。
 - 执行期间页面被蒙版锁住：带按钮的步骤点按钮继续（或直接点蒙版洞里高亮的真实元素）；纯指引步骤跟着高亮看即可。
 - 底部工具栏：左侧是上下文窗口用量（圆环 + 已用 / 窗口，点击可改窗口大小）；右侧是当前模型（点击打开设置）。
 - 顶栏按钮：新对话（清空上下文与蒙版）/ 设置。
-- 任何时间点停止 / 切 tab：立刻停掉本页 Agent 并清掉蒙版。
+- 任何时间点停止 / 切 tab：停掉正在跑的 Agent 并清掉蒙版（会话历史保留）。
 
 ## 工具
 
@@ -91,7 +92,7 @@ manifest.json            MV3 清单（permissions: storage, sidePanel, scripting
 package.json             仅用于 npm run check / pack（扩展本身零依赖）
 
 src/                     扩展源码（全部运行时代码）
-  background.js          service worker：按 tab 绑定侧边栏 + captureVisibleTab 截图
+  background.js          service worker：全局共享 sidePanel（一个窗口一个会话）+ captureVisibleTab 截图
   sidepanel.html/.js     原生侧边栏 UI + agent 循环（runTurn）+ 流式模型请求 + 上下文用量
   shared/
     tools-schema.js      AI 工具 schema（sidepanel 与 content script 共用）

@@ -3,20 +3,22 @@
 // 工具在 content script 里执行（选择器定位、坐标实时测量），截图由 background 抓。
 (function () {
   var DEFAULTS = { baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat', contextWindow: 128000 };
+  var SESSION_KEY = 'ezbrowser.session'; // 共享会话：所有 tab 共用一个会话框（侧边栏文档按窗口共享）
+  var INSTANCE_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
   var MAX_STEPS = 12;
   var SHOT_MAX_W = 1280;
   var MAX_HISTORY = 16;
 
   var settings = Object.assign({}, DEFAULTS);
-  var history = [];
+  var history = []; // 共享会话历史：{ role: 'user' | 'assistant', content }
   var busy = false;
   var turnId = 0;
   var currentAbort = null;
   var lastShot = null;
   var emptyHTML = '';
-  var myTabId = null; // 本侧边栏所属的 tab（每个 tab 一个独立的侧边栏 Agent 窗口）
   var myWindowId = null;
-  var runTabId = null; // 当前正在执行引导的 tab（停止/切换时要通知它收手）
+  var runTabId = null; // 当前正在驱动的 tab（Agent 操作的是「当前激活的 tab」；点击开新标签页时会被接管）
+  var recentTabs = []; // 最近创建的 tab：用来识别「点击打开了新标签页」
 
   var msgsBox = document.getElementById('msgs');
   var input = document.getElementById('input');
@@ -419,6 +421,7 @@
       '   - 蒙版的生命周期 = 你本次 run：run 结束（最终回答 / 用户停止 / 切 tab）时整层蒙版和标注统一清掉。所以想给用户留一个收尾状态时，收尾步骤用带按钮的（如「知道了」）。',
       '   - 先规划再执行：一次尽量把整条路径给出（1~4 步）。注意点击可能让页面跳转或重绘，后面步骤的选择器可能失效：不确定的地方少规划，等结果回来再重新规划。',
       '   - 每步最多一个按钮。某一步失败（找不到元素）或被打断，执行器会中断这条步骤线并把已执行的结果回给你。',
+      '   - 有的按钮点击会「打开新标签页」（target=_blank / window.open）：原页面会变后台，这一步以 hidden:true 结束，后面的步骤不再执行。系统会自动接管新标签页，把结果换成 { openedTab: true, url, title } 回传，并补一条新标签页的 <agent_status>（同一个会话，历史不变）——你直接在新标签页上继续规划。',
       '   - 执行期间页面被蒙版锁住，用户只能点你高亮的洞/按钮；点了蒙版空白处按钮会抖一下提醒。',
       '3. 补充工具：highlight / arrow / label / zoom 画静态标注，scroll_to 滚动，read_text 读文本，take_screenshot 再看一眼。',
       '4. 标注文字简短（≤16 字）。每轮结束时用 1~3 句话告诉用户现在在做什么，用用户的语言。',
@@ -469,6 +472,33 @@
       try { return await sendTab(tabId, { type: 'mp:info' }); } catch (e) { await sleep(150); }
     }
     return null;
+  }
+
+  // 等 tab 加载完成（新页面 / 新标签页还在加载时）
+  async function waitTabComplete(tabId, timeoutMs) {
+    var dl = Date.now() + (timeoutMs || 5000);
+    var t = null;
+    while (Date.now() < dl) {
+      t = await getTab(tabId);
+      if (t && t.status === 'complete' && t.url && !/^about:blank/.test(t.url)) return t;
+      await sleep(120);
+    }
+    return t;
+  }
+
+  /* 点击后是否开了新标签页：在 sinceTs 之后创建的 tab（opener 是本 tab，或同窗口新建的）。
+     取到就消费掉（从 recentTabs 移除），每次点击只接管一次。 */
+  function takeOpenedTab(fromTabId, sinceTs) {
+    var cut = (sinceTs || 0) - 100;
+    var hit = null;
+    var rest = [];
+    for (var i = 0; i < recentTabs.length; i++) {
+      var x = recentTabs[i];
+      var match = x.ts >= cut && x.id !== fromTabId && (x.openerTabId === fromTabId || (myWindowId != null && x.windowId === myWindowId));
+      if (match) { if (!hit || x.ts > hit.ts) hit = x; } else rest.push(x);
+    }
+    if (hit) recentTabs = rest;
+    return hit;
   }
 
   async function runTurn(text, turn, tabId, myTurn, signal) {
@@ -530,6 +560,7 @@
           var name = tc.function && tc.function.name;
           var args = parseArgs(tc.function && tc.function.arguments);
           var toolEl = addTool(g, TOOL_LABEL[name] || name || 'tool', args);
+          var toolStartedAt = Date.now();
           var result;
           try { result = await sendTab(tabId, { type: 'mp:run', name: name, args: args }); }
           catch (e) {
@@ -543,19 +574,38 @@
             }
           }
           if (myTurn !== turnId) return;
+
+          /* 有的按钮是「打开新标签页」（target=_blank / window.open）：原页面没变化（页面变后台时 content script
+             会提前结束这一步），新 tab 已创建并激活。检测到就把运行目标切到新 tab，照常继续这条 run。 */
+          if (name === 'guide' && !(result && result.navigated)) {
+            var newTab = takeOpenedTab(tabId, toolStartedAt);
+            if (newTab) {
+              var nt = await waitTabComplete(newTab.id, 5000);
+              tabId = newTab.id;
+              runTabId = newTab.id;
+              navigated = true;
+              result = {
+                ok: true, openedTab: true, tabId: newTab.id,
+                url: (nt && nt.url) || '', title: (nt && nt.title) || '',
+                steps: (result && result.steps) || [],
+                message: '点击打开了一个新标签页：' + ((nt && nt.url) || '') + '（已切换到新标签页，这条步骤线到此为止）',
+              };
+            }
+          }
+
           finishTool(toolEl, result);
           msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
           if (result && (result.drew || result.shot)) needShot = true;
           if (name === 'guide') {
             needShot = true;
             var sres = result && result.steps;
-            if (result && result.navigated) {
-              stopped = true; // 页面已跳转：这条步骤线到此为止，先回模型
+            if (result && (result.navigated || result.openedTab)) {
+              stopped = true; // 页面已跳转 / 打开新标签页：这条步骤线到此为止，先回模型
             } else if (!sres || !sres.length) {
               stopped = true; // 失败 / 被取消：后面的工具调用不再执行，先回模型
             } else {
               var lastRes = sres[sres.length - 1];
-              if (!lastRes.ok || lastRes.cancelled) stopped = true;
+              if (!lastRes.ok || lastRes.cancelled || lastRes.hidden) stopped = true;
             }
           }
           if (stopped) break;
@@ -578,12 +628,7 @@
         await sleep(80);
         if (navigated) {
           // 新页面还在加载：等一等再截，不然截到的是白屏
-          var dl = Date.now() + 5000;
-          while (Date.now() < dl) {
-            var nt = await getTab(tabId);
-            if (nt && nt.status === 'complete') break;
-            await sleep(150);
-          }
+          await waitTabComplete(tabId, 5000);
           await sleep(120);
         }
         var s = null;
@@ -617,6 +662,7 @@
     history.push({ role: 'user', content: text });
     history.push({ role: 'assistant', content: finalText || '（已在页面上标注）' });
     if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+    saveSession();
     } finally {
       if (myTurn === turnId) {
         runTabId = null;
@@ -681,6 +727,7 @@
     lastShot = null;
     contextUsage = null;
     renderCtx();
+    saveSession();
     msgsBox.innerHTML = emptyHTML;
     bindSug();
   }
@@ -727,6 +774,41 @@
     if (!u) return;
     contextUsage = { prompt: u.prompt || 0, completion: u.completion || 0, total: u.total || 0 };
     renderCtx();
+    saveSession();
+  }
+
+  // ── 共享会话持久化（chrome.storage.local: ezbrowser.session）──
+
+  function saveSession() {
+    var o = {};
+    o[SESSION_KEY] = { history: history.slice(-MAX_HISTORY), contextUsage: contextUsage, updatedAt: Date.now(), writer: INSTANCE_ID };
+    try { chrome.storage.local.set(o); } catch (e) {}
+  }
+
+  function loadSession(s) {
+    if (!s) return;
+    if (Array.isArray(s.history)) history = s.history.slice(-MAX_HISTORY);
+    contextUsage = s.contextUsage || null;
+    renderCtx();
+  }
+
+  // 把共享历史渲染回消息区（侧边栏新建 / 重载恢复时）
+  function restoreTranscript() {
+    msgsBox.innerHTML = emptyHTML;
+    bindSug();
+    for (var i = 0; i < history.length; i++) {
+      var m = history[i];
+      if (m.role === 'user') {
+        addUser(m.content);
+      } else if (m.role === 'assistant') {
+        var t = addTurn();
+        var md = el('div', 'md');
+        md.innerHTML = mdToHtml(m.content || '');
+        t.appendChild(md);
+      }
+    }
+    if (history.length) { var e = document.getElementById('empty'); if (e) e.remove(); }
+    scrollToEnd();
   }
 
   function updateSendBtn() {
@@ -797,26 +879,51 @@
     document.getElementById('btn-newchat').addEventListener('click', function () { void clearChat(); });
     updateSendBtn();
 
-    // 每个 tab 一个侧边栏 Agent 窗口：记下本面板所属的 tab / 窗口；切到别的 tab 就停止本页正在执行的 Agent
-    activeTab().then(function (t) { if (t && t.id != null) myTabId = t.id; });
+    // 侧边栏按窗口共享（所有 tab 共用一个会话框）。Agent 操作「当前激活的 tab」：
+    // 切到别的 tab 就停掉正在跑的 Agent；但如果是 Agent 点击打开了新标签页（recentTabs 里有它），不停止，交给 runTurn 接管。
     try {
       chrome.windows.getCurrent(function (w) { if (w && w.id != null) myWindowId = w.id; });
     } catch (e) {}
     try {
+      chrome.tabs.onCreated.addListener(function (tab) {
+        if (!tab || tab.id == null) return;
+        recentTabs.push({ id: tab.id, windowId: tab.windowId, openerTabId: tab.openerTabId, ts: Date.now() });
+        var cut = Date.now() - 15000;
+        recentTabs = recentTabs.filter(function (x) { return x.ts >= cut; });
+      });
+    } catch (e) {}
+    try {
       chrome.tabs.onActivated.addListener(function (info) {
         if (myWindowId != null && info.windowId !== myWindowId) return;
-        if (myTabId != null && info.tabId !== myTabId && busy) {
-          stopTurn('切到了别的标签页，本页的 Agent 已停止');
-        }
+        if (!busy || info.tabId === runTabId) return;
+        var isNew = recentTabs.some(function (x) { return x.id === info.tabId; });
+        if (isNew) return; // 可能是点击打开了新标签页：交给 runTurn 里的接管逻辑
+        stopTurn('切到了别的标签页，Agent 已停止');
       });
     } catch (e) {}
 
-    chrome.storage.local.get('maskpilot', function (r) {
+    chrome.storage.local.get(['maskpilot', SESSION_KEY], function (r) {
       if (r && r.maskpilot) settings = Object.assign({}, DEFAULTS, r.maskpilot);
+      if (r && r[SESSION_KEY]) loadSession(r[SESSION_KEY]);
       modelName.textContent = settings.model;
       renderCtx();
+      if (history.length) restoreTranscript(); // 恢复共享会话的对话记录
       if (!settings.apiKey) openSettings();
     });
+
+    // 共享会话：别的窗口（或别的面板实例）写入历史时同步过来
+    try {
+      chrome.storage.onChanged.addListener(function (changes, area) {
+        if (area !== 'local' || !changes[SESSION_KEY]) return;
+        var v = changes[SESSION_KEY].newValue;
+        if (!v || v.writer === INSTANCE_ID) return; // 自己写的
+        if (busy) return;
+        history = Array.isArray(v.history) ? v.history.slice(-MAX_HISTORY) : [];
+        contextUsage = v.contextUsage || null;
+        renderCtx();
+        restoreTranscript();
+      });
+    } catch (e) {}
   }
 
   init();

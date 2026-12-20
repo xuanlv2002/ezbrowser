@@ -235,17 +235,23 @@
         if (mo) { try { mo.disconnect(); } catch (e) {} }
         clearTimeout(quiet); clearTimeout(hard); clearInterval(poll);
         document.removeEventListener('click', onDocClick, true);
+        document.removeEventListener('visibilitychange', onVis);
         cancelFn = null;
         clearStep();
         resolve(res);
       }
-      function finish(v) {
+      function finish(v, hidden) {
         if (finished) return;
         var urlChanged = location.href !== beforeUrl;
         end({
           ok: true, via: v, clicked: true, changed: mutated || urlChanged, urlChanged: urlChanged,
+          hidden: !!hidden,
           url: location.href, title: document.title, ms: Date.now() - started,
         });
+      }
+      /* 点击后页面变成后台（打开了新标签页 / 用户切走了）：不再苦苦等超时，立刻结束这一步 */
+      function onVis() {
+        if (document.visibilityState === 'hidden') finish(via || 'button', true);
       }
       function startObserve(v) {
         if (mo) return;
@@ -276,6 +282,7 @@
 
       showStep(el, { text: st.text, button: st.button }, trigger);
       document.addEventListener('click', onDocClick, true);
+      document.addEventListener('visibilitychange', onVis);
       cancelFn = function () { end({ ok: false, cancelled: true, error: '已取消' }); };
     });
   }
@@ -294,7 +301,7 @@
       if (!r.ok) { lines.push((i + 1) + '. ✗ ' + (r.error || '失败') + (r.selector ? '（' + r.selector + '）' : '')); continue; }
       if (r.clicked) {
         lines.push((i + 1) + '. 用户点了（' + (r.via === 'button' ? '蒙版按钮' : '直接点了目标元素') + '），' +
-          (r.changed ? '页面有变化' : '页面没看到变化') + '；URL ' + r.url + '；标题 ' + r.title + (r.urlChanged ? '（已跳转）' : ''));
+          (r.hidden ? '页面变后台（可能打开了新标签页）' : r.changed ? '页面有变化' : '页面没看到变化') + '；URL ' + r.url + '；标题 ' + r.title + (r.urlChanged ? '（已跳转）' : ''));
       } else {
         lines.push((i + 1) + '. 已展示（无按钮）' + (r.stayed ? '，留在屏幕上等你下一步' : '，接着进入下一步'));
       }
@@ -323,6 +330,7 @@
       if (!r.clicked && r.ok) r.stayed = isLast;
       results.push(r);
       if (!r.ok) break; // 失败 / 取消：后面的步骤不再执行
+      if (r.hidden) break; // 点击后页面切到后台（打开了新标签页）：这条步骤线到此为止
       // 步骤线中间的无按钮步骤：按文字长度停留一段阅读时间，再进入下一步（下一步的 showStep 会替换它）
       if (!st.button && !isLast) await wait(readDwell(st));
     }
