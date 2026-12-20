@@ -21,6 +21,7 @@
   var recentTabs = []; // 最近创建的 tab：用来识别「点击打开了新标签页」
   var guideWatch = null; // 正在等用户点击的 guide 调用：{ tabId, since, until }（判断新激活的 tab 是不是它点开的）
   var pendingUserText = null; // 本轮用户消息原文：runTurn 正常结束时才入 history；被打断时由 stopTurn 补入
+  var activeTool = null; // 正在执行（转圈）的工具行：停止时把它标成已停止，别让「执行中…」一直挂着
 
   var msgsBox = document.getElementById('msgs');
   var input = document.getElementById('input');
@@ -87,8 +88,21 @@
     return m && m.role === 'user' && /^<end_reason>[\s\S]*<\/end_reason>\s*$/.test(String(m.content || ''));
   }
   function addUserEndReason(text) {
-    var b = addUser(text);
-    b.classList.add('end-reason');
+    // 历史里存的是给模型看的原始 <end_reason> 块；UI 展示成一条分隔线式的停止提示
+    var src = String(text || '');
+    var reason = (src.match(/停止原因[:：]\s*(.+)/) || [])[1] || '已停止';
+    var when = (src.match(/停止时间[:：]\s*(.+)/) || [])[1] || '';
+    var d = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2}:\d{2})$/.exec(when);
+    var shown = d ? ((d[1] === String(new Date().getFullYear()) ? '' : d[1] + '-') + d[2] + '-' + d[3] + ' ' + d[4]) : when;
+    var empty = document.getElementById('empty');
+    if (empty) empty.remove();
+    var b = el('div', 'msg user end-reason');
+    var inner = el('span', 'er-txt');
+    inner.appendChild(el('span', 'er-reason', '已停止' + (reason ? ' · ' + reason.trim() : '')));
+    if (shown) inner.appendChild(el('span', 'er-time', shown.trim()));
+    b.appendChild(inner);
+    msgsBox.appendChild(b);
+    scrollToEnd();
     return b;
   }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -217,6 +231,7 @@
   function addTool(g, name, args) {
     var t = el('div', 'tool');
     t.name = name; t.state = 'running';
+    activeTool = t;
     var head = el('button', 'thead');
     head.innerHTML = '<span class="arrow">▸</span><span class="spinner"></span><span class="tname"></span><span class="targs"></span><span class="preview"></span>';
     head.querySelector('.tname').textContent = name;
@@ -245,6 +260,7 @@
   }
 
   function finishTool(t, result) {
+    if (activeTool === t) activeTool = null;
     var ok = !!(result && result.ok);
     t.state = ok ? 'done' : 'error';
     var head = t.querySelector('.thead');
@@ -797,6 +813,7 @@
     }
     busy = false;
     updateSendBtn();
+    if (activeTool) { try { finishTool(activeTool, { ok: true, message: '已停止' }); } catch (e) {} activeTool = null; }
     var ut = pendingUserText;
     pendingUserText = null;
     if (ut) history.push({ role: 'user', content: ut });

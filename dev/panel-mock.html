@@ -69,13 +69,21 @@
     background: var(--bg-invert); color: var(--fg-invert);
     padding: 8px 12px; border-radius: 13px 13px 4px 13px; white-space: pre-wrap; word-break: break-word;
   }
-  /* 停止/切 tab 时插入的 <end_reason> 块：仍是 user 消息，但样式弱化区分 */
+  /* 停止/切 tab 时插入的 <end_reason> 块：仍是 user 消息，展示为一条居中分隔线提示 */
   .msg.user.end-reason {
-    align-self: center; max-width: 94%;
-    background: var(--bg-soft); color: var(--muted); border: 1px solid var(--line);
-    border-radius: 10px; padding: 6px 10px;
-    font-family: var(--font-mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap;
+    align-self: stretch; max-width: none;
+    background: transparent; color: var(--faint);
+    padding: 4px 0; display: flex; align-items: center; gap: 10px;
+    font-size: 11.5px; line-height: 1.4; white-space: nowrap;
   }
+  .msg.user.end-reason::before, .msg.user.end-reason::after {
+    content: ''; flex: 1; height: 1px; background: var(--line);
+  }
+  .msg.user.end-reason .er-txt { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+  .msg.user.end-reason .er-ic { display: inline-flex; width: 11px; height: 11px; flex: none; color: var(--faint); }
+  .msg.user.end-reason .er-ic svg { width: 11px; height: 11px; display: block; }
+  .msg.user.end-reason .er-reason { color: var(--muted); }
+  .msg.user.end-reason .er-time { color: var(--faint); font-family: var(--font-mono); font-size: 10.5px; }
   .step { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .md { word-break: break-word; }
   .md:empty { display: none; }
