@@ -649,13 +649,22 @@
     }
   }
 
-  function clearChat() {
+  async function clearChat() {
+    var tabId = runTabId;
     if (busy) {
       turnId++;
       if (currentAbort) { try { currentAbort.abort(); } catch (e) {} }
       currentAbort = null;
       busy = false;
       updateSendBtn();
+    }
+    // 新对话 = 清上下文 + 清当前页上的蒙版/标注
+    if (tabId == null) {
+      var t = await activeTab();
+      if (t && t.id != null) tabId = t.id;
+    }
+    if (tabId != null) {
+      try { await sendTab(tabId, { type: 'mp:clear' }); } catch (e) {}
     }
     history = [];
     lastShot = null;
@@ -738,11 +747,7 @@
     document.getElementById('btn-settings').addEventListener('click', openSettings);
     document.getElementById('set-close').addEventListener('click', function () { settingsBox.classList.add('hidden'); });
     document.getElementById('set-save').addEventListener('click', saveSettings);
-    document.getElementById('btn-newchat').addEventListener('click', clearChat);
-    document.getElementById('btn-clear').addEventListener('click', async function () {
-      var tab = await activeTab();
-      if (tab && tab.id != null) { try { await sendTab(tab.id, { type: 'mp:clear' }); } catch (e) { addNote(e.message); } }
-    });
+    document.getElementById('btn-newchat').addEventListener('click', function () { void clearChat(); });
     updateSendBtn();
 
     // 每个 tab 一个侧边栏 Agent 窗口：记下本面板所属的 tab / 窗口；切到别的 tab 就停止本页正在执行的 Agent
