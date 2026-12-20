@@ -245,11 +245,16 @@
     try { el = sel ? MP.Dom.queryOne(sel) : null; } catch (e) { return { ok: false, error: '选择器无效：' + sel }; }
     if (!el) return { ok: false, error: '找不到元素：' + sel };
 
-    var r = MP.Dom.absRect(el);
+    // 可见锚点：目标本身看不见（如 opacity:0 的隐藏 file input）时，聚光打在它看得见的祖先容器上，
+    // 免得光圈画在一个用户根本看不到、位置还莫名其妙的地方；el 仍用于实际交互（focus/取值/点击）。
+    var anchor = el;
+    try { if (MP.Dom.visibleAnchor) anchor = MP.Dom.visibleAnchor(el); } catch (e) {}
+
+    var r = MP.Dom.absRect(anchor);
     if (r.width < 1 || r.height < 1 || !inView(r)) {
-      try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) { try { el.scrollIntoView(); } catch (e2) {} }
+      try { anchor.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) { try { anchor.scrollIntoView(); } catch (e2) {} }
       await nextFrames(3);
-      r = MP.Dom.absRect(el);
+      r = MP.Dom.absRect(anchor);
     }
     if (r.width < 1 || r.height < 1) return { ok: false, error: '元素不可见：' + sel };
 
@@ -286,7 +291,7 @@
           mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
         } catch (e) { mo = null; }
 
-        showStep(el, { text: st.text, button: btnText }, confirm);
+        showStep(anchor, { text: st.text, button: btnText }, confirm);
         cancelFn = function (reason) { end({ ok: false, cancelled: true, exited: !!reason, error: reason || '已取消' }); };
       });
     }
@@ -294,7 +299,7 @@
     // 无按钮、也不是输入型/手动型：纯粹展示这一步，画完立刻返回——它留在屏幕上直到下一步绘制替换它，
     // 或本次 run 结束（sidepanel 在 run 结束时发 mp:clear）统一清掉。
     if (!st.button && !st.input) {
-      showStep(el, { text: st.text });
+      showStep(anchor, { text: st.text });
       return { ok: true, drawn: true };
     }
 
@@ -329,7 +334,7 @@
           });
         }
 
-        showStep(el, { text: st.text, button: btnText }, confirm);
+        showStep(anchor, { text: st.text, button: btnText }, confirm);
         // 焦点直接给到输入框：用户不用先点一下就能打字
         try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) {} }
         cancelFn = function (reason) { end({ ok: false, cancelled: true, exited: !!reason, error: reason || '已取消' }); };
@@ -398,7 +403,7 @@
         } catch (err) {}
       }
 
-      showStep(el, { text: st.text, button: st.button }, trigger);
+      showStep(anchor, { text: st.text, button: st.button }, trigger);
       document.addEventListener('click', onDocClick, true);
       document.addEventListener('visibilitychange', onVis);
       cancelFn = function (reason) { end({ ok: false, cancelled: true, exited: !!reason, error: reason || '已取消' }); };

@@ -3,6 +3,9 @@
 // 滚动、缩放、侧边栏压缩页面宽度引起的重排都能自动跟随。
 (function () {
   var MP = (window.MP = window.MP || {});
+  // 幂等：内容脚本可能被注入两次（manifest 声明 + sidepanel 的 executeScript 重试）。
+  // 重复执行会重置本闭包里的 canvas/ctx（变成 null）→ 之后 highlight 直接报“Cannot read properties of null (reading 'style')”。
+  if (MP.Scene) return;
   var Z = 2147483644; // 标注层在引导蒙版层（MP.Overlay）下面
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
 
@@ -70,6 +73,7 @@
   }
 
   function ensureCanvas() {
+    if (!canvas) init(); // 保险：init 还没跑（或 canvas 被清）时懒加载
     show(true);
     var w = Math.round(window.innerWidth * DPR), h = Math.round(window.innerHeight * DPR);
     if (canvas.width !== w || canvas.height !== h) setSize();
@@ -329,7 +333,7 @@
   }
 
   function redraw() {
-    if (!ctx) return;
+    if (!ctx) { if (marks.length) init(); if (!ctx) return; }
     if (!marks.length) { hideCanvas(); return; }
     if (canvas.style.display === 'none') ensureCanvas();
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);

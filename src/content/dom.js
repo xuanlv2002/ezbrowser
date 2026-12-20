@@ -49,15 +49,50 @@
     return null;
   }
 
+  // 找承载某个子文档的 iframe（挂在 shadow root 里的 iframe，window.frameElement 往往是 null，只能自己找）
+  function findFrameEl(doc) {
+    if (!doc) return null;
+    var todo = [document];
+    while (todo.length) {
+      var root = todo.pop();
+      var ifs = [];
+      try { ifs = root.querySelectorAll('iframe,frame'); } catch (e) {}
+      for (var i = 0; i < ifs.length; i++) {
+        var f = ifs[i];
+        var cd = null;
+        try { cd = f.contentDocument; } catch (e) {}
+        if (cd && cd === doc) return f;
+      }
+      // 继续搜 shadow root（不往别的 iframe 文档里挖，速度优先）
+      var all = [];
+      try { all = root.querySelectorAll('*'); } catch (e) {}
+      for (var j = 0; j < all.length; j++) {
+        if (all[j].shadowRoot) todo.push(all[j].shadowRoot);
+      }
+      if (root === document) {
+        for (var k = 0; k < ifs.length; k++) {
+          var c2 = null;
+          try { c2 = ifs[k].contentDocument; } catch (e) {}
+          if (c2 && c2 !== doc) todo.push(c2);
+        }
+      }
+    }
+    return null;
+  }
+
   // 顶层视口坐标（iframe 内元素叠加各层 frame 的偏移）
   function absRect(el) {
     var r = el.getBoundingClientRect();
     var left = r.left, top = r.top, width = r.width, height = r.height;
     var win = el.ownerDocument && el.ownerDocument.defaultView;
-    while (win && win.frameElement) {
-      var fr = win.frameElement.getBoundingClientRect();
-      left += fr.left; top += fr.top;
-      win = win.frameElement.ownerDocument && win.frameElement.ownerDocument.defaultView;
+    var guard = 0;
+    while (win && win !== window && guard++ < 8) {
+      var fe = win.frameElement || findFrameEl(win.document);
+      if (!fe) break;
+      var fr = fe.getBoundingClientRect();
+      left += fr.left + (fe.clientLeft || 0); top += fr.top + (fe.clientTop || 0);
+      var nd = fe.ownerDocument;
+      win = (nd && nd.defaultView) || null;
     }
     return { left: left, top: top, width: width, height: height, right: left + width, bottom: top + height };
   }
@@ -65,6 +100,34 @@
   function styleOf(el) {
     var view = (el.ownerDocument && el.ownerDocument.defaultView) || window;
     return view.getComputedStyle(el);
+  }
+
+  // 这个元素（含任一祖先）是不是“看不见的”：display:none / visibility:hidden / opacity:0
+  function isHidden(el) {
+    var n = el;
+    var guard = 0;
+    while (n && n.nodeType === 1 && guard++ < 40) {
+      var st;
+      try { st = styleOf(n); } catch (e) { break; }
+      if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return true;
+      n = n.parentElement || (n.parentNode && n.parentNode.host) || null;
+    }
+    return false;
+  }
+
+  /* 给用户看/指的“可见锚点”：上传组件常把 <input type=file> 设成 opacity:0 丢在容器里，
+     这种元素用户根本看不到（位置也可能是容器布局的副产物）。遇到看不见的目标就往上找第一个
+     看得见、有尺寸的祖先（聚光 / 高亮都打在这个可见区域上）。 */
+  function visibleAnchor(el) {
+    if (!el) return el;
+    var n = el;
+    var guard = 0;
+    while (n && n.nodeType === 1 && guard++ < 12) {
+      var r = n.getBoundingClientRect();
+      if (r.width >= 4 && r.height >= 4 && !isHidden(n)) return n;
+      n = n.parentElement || (n.parentNode && n.parentNode.host) || null;
+    }
+    return el;
   }
 
   function cssEsc(v) { return String(v).replace(/"/g, '&quot;'); }
@@ -94,5 +157,5 @@
     return parts.join(' > ');
   }
 
-  MP.Dom = { queryAll: queryAll, queryOne: queryOne, absRect: absRect, styleOf: styleOf, selectorOf: selectorOf };
+  MP.Dom = { queryAll: queryAll, queryOne: queryOne, absRect: absRect, styleOf: styleOf, selectorOf: selectorOf, isHidden: isHidden, visibleAnchor: visibleAnchor };
 })();

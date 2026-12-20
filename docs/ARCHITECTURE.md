@@ -98,6 +98,8 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 - **同一时刻屏上只有一步**：`showStep` 开头 `clearStep`，是替换而不是叠加。
 - **蒙版 DOM**（`src/content/overlay.js`）：`#maskpilot-ui`（全屏、`pointer-events:none`）里：`#mp-dim`、`#mp-spot`（`box-shadow: 0 0 0 9999px rgba(6,8,12,.52)` 挖洞）、四个 `.mp-blk` blocker（洞外拦截点击/滚轮，点空白 → 按钮抖一下 `mp-shake`）、`#mp-tipbox`（文字 + 按钮，自动避让视口边缘）、`#mp-pill`（busy 胶囊）、`#mp-exit`（右上角「退出引导」按钮）。
 - 目标元素位置用 `requestAnimationFrame` 逐帧跟随（滚动、重排、侧边栏挤压）。
+- 可见锚点：目标是 `opacity:0` / `display:none` 这类看不见的元素（上传组件常把 `input[type=file]` 藏起来）时，聚光与 `highlight` 改打在看得见的祖先容器上（`MP.Dom.visibleAnchor`）；`list_elements` / `<agent_status>` 不列出看不见的元素（`MP.Dom.isHidden`）。
+- 内容脚本幂等：`mask.js` / `overlay.js` / `main.js` 重复注入（manifest + `executeScript` 重试）时直接返回，不重置闭包状态（否则 `MP.Scene` 的 canvas 变 null → highlight 报 style 错误）。
 - 生命周期 = 一次 run：`mp:clear` 在 `runTurn` 的 `finally` / `stopTurn` / 新对话时发。
 
 ## 工具地图

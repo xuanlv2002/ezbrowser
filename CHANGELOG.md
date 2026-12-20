@@ -14,6 +14,9 @@
 - 新增讲解图：`docs/assets/agent-loop.svg`（runTurn 循环）、`docs/assets/guide-lifecycle.svg`（guide 步骤线生命周期）、`docs/assets/tools-map.svg`（工具地图）；`docs/ARCHITECTURE.md` 里的 ASCII 代码块换成图片 + 详细表格（Agent 循环逐步说明、工具清单参数/返回）。
 
 ### 修复
+- `highlight` 报错 `Cannot read properties of null (reading 'style')`：内容脚本可能被注入两次（manifest 声明 + sidepanel `sendTab` 失败后用 `executeScript` 注入），`mask.js` 没有幂等保护，二次执行把闭包里的 canvas/ctx 重置成 null。现在 `mask.js` 开头 `if (MP.Scene) return;`，且 `ensureCanvas` / `redraw` 在缺 canvas 时懒加载 `init()`。
+- 隐藏目标（如上传组件里 `opacity:0` 的 `<input type=file>`）导致聚光/高亮画在莫名其妙的位置：新增 `MP.Dom.isHidden` / `visibleAnchor`。`list_elements` / `<agent_status>` 不再列出看不见的元素；`guide` 聚光与 `highlight` 遇到看不见的目标时改打在它看得见的祖先容器上（`highlight` 同步换成锚点的选择器）；系统提示提醒上传步骤选看得见的「上传」按钮/区域。
+- `absRect` 对挂在 shadow DOM 里的 iframe（`window.frameElement` 为 null）也补上 frame 偏移。
 - 侧边栏输入框单行时文字不居中：textarea 高度从 22px 改为 30px（与发送按钮同高，上下各 4px 内边距 + 22px 行高），`fitInput` 的最小高度同步改为 30。
 - 切 tab 的停止判定：> 用户切到其它 tab 立刻停止；但「引导点击按钮打开新标签页并切过去」不误停。
   - `overlay.js`：没看到点击就变后台（`visibilitychange` 时 `via` 为空）→ 返回 `clicked:false`、`via:''`，不再冒充「点了按钮」；sidepanel 见到 `hidden && !clicked` 直接 `stopTurn`。

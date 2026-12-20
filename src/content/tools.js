@@ -65,8 +65,9 @@
       var r = MP.Dom.absRect(el);
       if (r.width < 2 || r.height < 2) continue;
       if (!inView(r)) continue;
-      var st = MP.Dom.styleOf(el);
-      if (st.display === 'none' || st.visibility === 'hidden') continue;
+      // 看不见的元素（display:none / visibility:hidden / opacity:0 及祖先）不列入：
+      // 上传组件常把 <input type=file> 设成 opacity:0 丢在容器里，模型选它当目标只会圈到奇怪位置
+      if (MP.Dom.isHidden(el)) continue;
       var sel = MP.Dom.selectorOf(el);
       var tag = el.tagName.toLowerCase();
       var text = clipText(el.innerText || el.value || el.placeholder || (el.getAttribute && el.getAttribute('aria-label')) || '', 60);
@@ -133,9 +134,20 @@
       var els;
       try { els = MP.Dom.queryAll(args.selector); } catch (e) { return { ok: false, message: e.message }; }
       if (!els.length) return { ok: false, message: '找不到元素：' + args.selector };
+      // 目标看不见（opacity:0 的隐藏输入等）→ 改圈它可见的祖先把，而不是圈在一个用户看不到的位置
+      var anchor = els[0];
+      try { anchor = MP.Dom.visibleAnchor(els[0]); } catch (e) {}
+      var useSel = args.selector;
+      if (anchor !== els[0]) {
+        try {
+          var as = MP.Dom.selectorOf(anchor);
+          var q = as ? MP.Dom.queryAll(as) : [];
+          if (as && q.length) { els = q; useSel = as; }
+        } catch (e) {}
+      }
       var first = els[0];
       if (!inView(MP.Dom.absRect(first))) first.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-      MP.Scene.add({ type: 'box', selector: args.selector, pad: num(args.pad, 6), color: args.color, anim: args.anim, fill: !!args.fill });
+      MP.Scene.add({ type: 'box', selector: useSel, pad: num(args.pad, 6), color: args.color, anim: args.anim, fill: !!args.fill });
       var b = roundRect(MP.Dom.absRect(first));
       return { ok: true, drew: true, message: '已框选 ' + Math.min(els.length, 10) + ' 个元素，首个矩形 @' + b.x + ',' + b.y + ' ' + b.w + '×' + b.h };
     },

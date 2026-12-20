@@ -33,7 +33,7 @@
                   text: { type: 'string', description: '画在目标旁边的简短文字（≤16 字）' },
                   button: { type: 'string', description: '可选的按钮文案（如「点这里」「下一步」）。给了按钮：这一步阻塞等用户点击后再继续，点击按钮等于点击目标元素。不给按钮：画完立即返回、留屏幕上不阻塞（步骤线中间的无按钮步骤按文字长度停留一段阅读时间后自动进入下一步；最后一步无按钮则留在屏幕上）。input / manual 步骤里 button 是确认按钮的文案（默认「填好了，继续」/「我已完成，继续」，不点击目标元素）。每步最多一个按钮。' },
                   input: { type: 'boolean', description: '输入型步骤：目标元素是输入框/文本域/可编辑区。聚光照亮并自动聚焦它，等用户输入后点蒙版按钮确认（默认「填好了，继续」），阻塞直到确认；结果带上用户填的值 value / filled。需要用户输入内容的步骤必须用 input:true，不要用无按钮步骤（它会自动往下走，用户来不及填）。' },
-                  manual: { type: 'boolean', description: '手动步骤：用户自己操作目标元素（上传文件/选文件/拖拽/验证码等），蒙版不代点。聚光照亮目标，用户在里面操作完后点蒙版按钮确认（默认「我已完成，继续」，可用 button 自定义），阻塞直到确认；结果 manual:true、changed（等待期间页面有无变化）。目标本身是 file input（或包着 file input 的 label）时自动按 manual 处理。上传/选文件的步骤请用 manual:true。' },
+                  manual: { type: 'boolean', description: '手动步骤：用户自己操作目标元素（上传文件/选文件/拖拽/验证码等），蒙版不代点。聚光照亮目标，用户在里面操作完后点蒙版按钮确认（默认「我已完成，继续」，可用 button 自定义），阻塞直到确认；结果 manual:true、changed（等待期间页面有无变化）。目标本身是 file input（或包着 file input 的 label）时自动按 manual 处理。上传/选文件的步骤请用 manual:true，目标选页面上看得见的「上传」按钮/上传区域（不要选隐藏的 input[type=file]）。' },
                   dwell: { type: 'number', description: '可选：无按钮步骤在步骤线中间的停留毫秒数（缺省按文字长度自动算，下限 1600ms）。想凝练看久一点就调大。' },
                 },
                 required: ['selector'],
