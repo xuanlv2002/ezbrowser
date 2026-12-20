@@ -80,12 +80,13 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 
 ![guide 步骤线生命周期](assets/guide-lifecycle.svg)
 
-`guide({ steps: [{ selector, text?, button?, dwell? }] })` —— 一次调用传 1~8 步（系统提示建议 1~4 步），执行期间不再请求模型。
+`guide({ steps: [{ selector, text?, button?, input?, dwell? }] })` —— 一次调用传 1~8 步（系统提示建议 1~4 步），执行期间不再请求模型。
 
 | 阶段 | 行为 |
 | --- | --- |
 | 定位 | `queryOne(selector)`；找不到 / 尺寸为 0 → 该步 `{ ok:false, error }` 并 **break** |
 | 进视口 | 不在视口里 → `scrollIntoView({ block:'center', behavior:'instant' })` + 等 3 帧 |
+| `input:true`（输入型） | 聚光照亮并 `el.focus()` 输入框，阻塞等用户填写后点蒙版按钮确认（默认文案「填好了，继续」，可用 `button` 自定义）→ resolve `{ ok, input:true, value, filled, url, title, ms }`（`value` 读 `el.value` / 可编辑区的 `innerText`）；不点击目标元素 |
 | 无 button | `showStep(el, { text })` 后 **立即返回** `{ drawn:true, stayed:isLast }`：步骤线中间停 `max(1600, 600 + 110×字数)` ms（`step.dwell` 可覆盖）自动进下一步；最后一步留在屏幕上 |
 | 有 button | `showStep(el, { text, button }, trigger)` 后阻塞等用户：点蒙版按钮 → `el.click()`；或直接点洞里的真实元素 → 两者都进入「观察」 |
 | 观察 | `MutationObserver`（忽略自己 UI 的变动，变化后静默 260ms 才算稳定）+ URL 轮询 80ms + 硬超时 1800ms + `visibilitychange`（页面变后台→提前结束）→ resolve `{ ok, clicked:true, via, changed, urlChanged, hidden?, url, title, ms }`；`hidden:true` 时 guide 步骤线 break |
@@ -106,7 +107,7 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 
 | 工具 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
-| `guide` | `steps[]`：`selector`、`text?`、`button?`、`dwell?` | `{ ok, steps[], message }` | 主力：步骤线引导（见上） |
+| `guide` | `steps[]`：`selector`、`text?`、`button?`、`input?`、`dwell?` | `{ ok, steps[], message }` | 主力：步骤线引导（见上）；`input:true` 的步骤阻塞等用户填写并回传 `value` |
 | `highlight` | `selector`、`color?`、`anim?`、`fill?`、`pad?` | `{ ok, drew:true, message }` | 圆角框圈出匹配元素（最多 10 个），自动滚到可见处 |
 | `arrow` | `from`、`to`、`color?`、`anim?` | `{ ok, drew:true, message }` | 从 from 元素边缘指向 to 元素边缘 |
 | `label` | `selector`、`text`、`side?`、`color?`、`size?`、`anim?` | `{ ok, drew:true, message }` | 元素旁写短字（≤16 字），自动避让视口边缘 |

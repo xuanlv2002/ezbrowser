@@ -212,11 +212,49 @@
     }
     if (r.width < 1 || r.height < 1) return { ok: false, error: '元素不可见：' + sel };
 
-    // 无按钮：纯粹展示这一步，画完立刻返回——它留在屏幕上直到下一步绘制替换它，
+    // 无按钮、也不是输入型：纯粹展示这一步，画完立刻返回——它留在屏幕上直到下一步绘制替换它，
     // 或本次 run 结束（sidepanel 在 run 结束时发 mp:clear）统一清掉。
-    if (!st.button) {
+    if (!st.button && !st.input) {
       showStep(el, { text: st.text });
       return { ok: true, drawn: true };
+    }
+
+    // 输入型步骤（st.input）：把聚光开在输入框上、聚焦它，等用户填完再点蒙版按钮确认（默认「填好了，继续」）。
+    // 阻塞等待（不像无按钮步骤那样自动往下走）；结果带上用户填的值。
+    if (st.input) {
+      return await new Promise(function (resolve) {
+        var finished = false, started = Date.now();
+        var btnText = st.button || '填好了，继续';
+
+        function readValue() {
+          var v = '';
+          try {
+            if (typeof el.value === 'string') v = el.value;
+            else if (el.isContentEditable) v = el.innerText || '';
+            else if (el.getAttribute) v = el.getAttribute('value') || '';
+          } catch (e) {}
+          return v;
+        }
+        function end(res) {
+          if (finished) return;
+          finished = true;
+          cancelFn = null;
+          clearStep();
+          resolve(res);
+        }
+        function confirm() {
+          var v = readValue();
+          end({
+            ok: true, input: true, value: v, filled: String(v).trim() !== '',
+            url: location.href, title: document.title, ms: Date.now() - started,
+          });
+        }
+
+        showStep(el, { text: st.text, button: btnText }, confirm);
+        // 焦点直接给到输入框：用户不用先点一下就能打字
+        try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) {} }
+        cancelFn = function () { end({ ok: false, cancelled: true, error: '已取消' }); };
+      });
     }
 
     // 有按钮：等用户点击（蒙版按钮 / 洞里的真实元素），点击后观察页面变化
@@ -299,6 +337,10 @@
     for (var i = 0; i < results.length; i++) {
       var r = results[i];
       if (!r.ok) { lines.push((i + 1) + '. ✗ ' + (r.error || '失败') + (r.selector ? '（' + r.selector + '）' : '')); continue; }
+      if (r.input) {
+        lines.push((i + 1) + '. 用户已填写（' + r.selector + '）' + (r.filled ? '：' + JSON.stringify(r.value) : '：留空未填'));
+        continue;
+      }
       if (r.clicked) {
         lines.push((i + 1) + '. 用户点了（' + (r.via === 'button' ? '蒙版按钮' : '直接点了目标元素') + '），' +
           (r.hidden ? '页面变后台（可能打开了新标签页）' : r.changed ? '页面有变化' : '页面没看到变化') + '；URL ' + r.url + '；标题 ' + r.title + (r.urlChanged ? '（已跳转）' : ''));
@@ -310,7 +352,8 @@
   }
 
   /* 执行一条规划好的步骤线。
-     - 有按钮的步骤：阻塞，等用户点击（蒙版按钮 / 洞里的真实元素）并观察页面变化，等到了才进下一步；
+     - input 步骤：阻塞，聚焦输入框等用户填完、点蒙版按钮确认，结果带用户填的值；
+     - 有 button 的步骤：阻塞，等用户点击（蒙版按钮 / 洞里的真实元素）并观察页面变化，等到了才进下一步；
      - 无按钮的步骤：画完立即继续下一步（步骤线中间的无按钮步骤短暂停留片刻）；最后一步无按钮则留在屏幕上；
      - 整层蒙版的生命周期 = Agent 一次 run：run 结束时由 sidepanel 发 mp:clear 统一清掉。 */
   async function guide(args) {
@@ -327,12 +370,12 @@
       r.step = i + 1;
       r.selector = st.selector;
       var isLast = i === steps.length - 1;
-      if (!r.clicked && r.ok) r.stayed = isLast;
+      if (!r.clicked && !r.input && r.ok) r.stayed = isLast;
       results.push(r);
       if (!r.ok) break; // 失败 / 取消：后面的步骤不再执行
       if (r.hidden) break; // 点击后页面切到后台（打开了新标签页）：这条步骤线到此为止
-      // 步骤线中间的无按钮步骤：按文字长度停留一段阅读时间，再进入下一步（下一步的 showStep 会替换它）
-      if (!st.button && !isLast) await wait(readDwell(st));
+      // 步骤线中间的无按钮/非输入步骤：按文字长度停留一段阅读时间，再进入下一步（下一步的 showStep 会替换它）
+      if (!st.button && !st.input && !isLast) await wait(readDwell(st));
     }
     return { ok: true, steps: results, message: '已执行 ' + results.length + '/' + steps.length + ' 步：\n' + summarize(results) };
   }
