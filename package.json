@@ -1,6 +1,6 @@
 {
   "name": "ezbrowser",
-  "version": "0.3.0",
+  "version": "0.1.0",
   "private": true,
   "description": "AI 页面引导 Agent —— Chrome MV3 扩展：侧边栏 Agent + 聚光蒙版 + 共享点击按钮",
   "license": "MIT",

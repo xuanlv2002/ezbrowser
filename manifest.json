@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ezbrowser",
-  "version": "0.3.0",
+  "version": "0.1.0",
   "description": "AI 页面引导 Agent：先规划再执行，蒙版聚光 + 共享点击按钮，点一下就走下一步；全屏标注（箭头/文字/方框/放大图）",
   "minimum_chrome_version": "114",
   "icons": {
