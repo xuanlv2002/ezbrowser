@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 900" width="1280" height="900" font-family="'Segoe Print','Segoe Script','Comic Sans MS','KaiTi','Microsoft YaHei',sans-serif">
+  <defs>
+    <filter id="sk" x="-4%" y="-4%" width="108%" height="108%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="5" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="sk2" x="-4%" y="-4%" width="108%" height="108%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.024" numOctaves="2" seed="13" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <marker id="ah" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M1 1 L11 6 L1 11" fill="none" stroke="#2b2b2b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="900" fill="#fdfcf8"/>
+  <text x="48" y="52" font-size="30" font-weight="700" fill="#232323">ezbrowser · Agent Loop（runTurn）</text>
+  <text x="560" y="52" font-size="16" fill="#7a7a7a">一轮对话 = 最多 12 次「模型 ↔ 工具」往返</text>
+
+  <!-- 入口 -->
+  <g filter="url(#sk)">
+    <rect x="48" y="86" width="220" height="58" rx="28" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="84" y="122" font-size="19" fill="#1f2937">用户发言 · sendText</text>
+
+  <!-- 准备阶段 -->
+  <g filter="url(#sk)">
+    <rect x="330" y="76" width="500" height="120" rx="18" fill="#f1f5f9" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="352" y="106" font-size="18" font-weight="700" fill="#334155">准备（每轮只做一次）</text>
+  <text x="352" y="136" font-size="16" fill="#334155">① mp:info 拿页面 + 视口元素索引　② mp:clear 清旧蒙版</text>
+  <text x="352" y="164" font-size="16" fill="#334155">③ 插一条 &lt;agent_status&gt;（user 角色）把页面交底给模型</text>
+
+  <path d="M268 115 C 292 112, 306 112, 326 114" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+
+  <!-- 循环大框 -->
+  <g filter="url(#sk)">
+    <rect x="48" y="236" width="1184" height="500" rx="26" fill="#f8fafc" stroke="#94a3b8" stroke-width="2.6" stroke-dasharray="3 12" stroke-linecap="round"/>
+  </g>
+  <text x="72" y="268" font-size="18" font-weight="700" fill="#64748b">循环  step = 0 … 11（MAX_STEPS）</text>
+
+  <!-- 1. busy -->
+  <g filter="url(#sk)">
+    <rect x="80" y="288" width="250" height="66" rx="16" fill="#dbeafe" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="102" y="316" font-size="17" font-weight="700" fill="#1e3a8a">① mp:busy(true)</text>
+  <text x="102" y="340" font-size="15" fill="#1e3a8a">思考遮罩 · 禁止点击</text>
+
+  <!-- 2. callModel -->
+  <g filter="url(#sk)">
+    <rect x="380" y="288" width="300" height="66" rx="16" fill="#dbeafe" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="402" y="316" font-size="17" font-weight="700" fill="#1e3a8a">② callModel() 流式 SSE</text>
+  <text x="402" y="340" font-size="15" fill="#1e3a8a">→ content + reasoning + tool_calls</text>
+
+  <!-- 3. 无工具调用? -->
+  <g filter="url(#sk)">
+    <rect x="740" y="284" width="190" height="74" rx="22" fill="#fef3c7" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="770" y="314" font-size="17" fill="#92400e">有 tool_calls？</text>
+  <text x="782" y="338" font-size="14" fill="#92400e">no → 最终回答</text>
+
+  <!-- 3b. 结束 -->
+  <g filter="url(#sk)">
+    <rect x="1000" y="288" width="200" height="66" rx="16" fill="#dcfce7" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="1024" y="316" font-size="17" font-weight="700" fill="#166534">结束这一轮</text>
+  <text x="1024" y="340" font-size="15" fill="#166534">记入 history → finally</text>
+
+  <!-- 箭头 1->2 -->
+  <path d="M334 321 L 372 321" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+  <path d="M684 321 L 732 321" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+  <path d="M930 321 L 992 321" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+  <text x="940" y="306" font-size="14" fill="#334155">否</text>
+  <path d="M835 362 C 835 392, 900 392, 940 372 C 980 352, 1040 340, 1040 360" fill="none" stroke="#2b2b2b" stroke-width="2.4" stroke-linecap="round" marker-end="url(#ah)"/>
+  <text x="850" y="410" font-size="14" fill="#334155">是 → 执行工具</text>
+
+  <!-- 4. 执行工具 -->
+  <g filter="url(#sk)">
+    <rect x="80" y="470" width="430" height="112" rx="16" fill="#ffedd5" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="102" y="500" font-size="17" font-weight="700" fill="#9a3412">③ mp:busy(false) → 依次执行每个 tool_call</text>
+  <text x="102" y="526" font-size="15" fill="#1f2937">· sendTab(mp:run) → 结果 push 为 role=tool</text>
+  <text x="102" y="550" font-size="15" fill="#1f2937">· 工具在 content script 执行（选择器 / 蒙版）</text>
+  <text x="102" y="572" font-size="15" fill="#1f2937">· 需要回看 → 附一张 [自动截图]</text>
+
+  <!-- 箭头 3b 到 4 -->
+  <path d="M835 392 C 700 470, 420 440, 300 462" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+
+  <!-- 5. guide 分支 -->
+  <g filter="url(#sk)">
+    <rect x="560" y="460" width="420" height="120" rx="16" fill="#ffe4e6" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="582" y="490" font-size="17" font-weight="700" fill="#9f1239">guide 结果特殊处理</text>
+  <text x="582" y="516" font-size="15" fill="#1f2937">· 页面跳转（navigated）= 通道断了但成功</text>
+  <text x="582" y="540" font-size="15" fill="#1f2937">　→ 等 URL → 等页面 complete → 重取 mp:info</text>
+  <text x="582" y="562" font-size="15" fill="#1f2937">　→ 补一条 &lt;agent_status&gt;，继续循环</text>
+
+  <g filter="url(#sk)">
+    <rect x="560" y="606" width="420" height="96" rx="16" fill="#ffe4e6" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="582" y="636" font-size="17" font-weight="700" fill="#9f1239">失败 / 被取消 / 被跳转打断</text>
+  <text x="582" y="662" font-size="15" fill="#1f2937">→ 这条步骤线不再执行，把这个结果回给模型</text>
+  <text x="582" y="686" font-size="15" fill="#1f2937">→ 模型继续 loop（不是结束 run）</text>
+
+  <path d="M510 526 L 552 520" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+  <path d="M714 580 L 714 598" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+
+  <!-- 回环箭头 -->
+  <path d="M960 706 C 1160 700, 1160 420, 990 372" fill="none" stroke="#0f766e" stroke-width="2.8" stroke-linecap="round" marker-end="url(#ah)"/>
+  <text x="900" y="696" font-size="15" fill="#0f766e" font-weight="700">下一轮 step：结果 + 截图已就位</text>
+
+  <!-- finally -->
+  <g filter="url(#sk)">
+    <rect x="860" y="760" width="340" height="58" rx="18" fill="#dcfce7" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="882" y="786" font-size="17" font-weight="700" fill="#166534">finally · mp:clear</text>
+  <text x="882" y="808" font-size="14" fill="#166534">蒙版生命周期 = 一次 run（回答/停止/切 tab）</text>
+  <path d="M1150 354 C 1230 420, 1230 700, 1170 754" fill="none" stroke="#2b2b2b" stroke-width="2.4" stroke-linecap="round" marker-end="url(#ah)"/>
+
+  <!-- 其他入口 -->
+  <g filter="url(#sk2)">
+    <rect x="48" y="760" width="700" height="58" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="2.2" stroke-dasharray="2 8" stroke-linecap="round"/>
+  </g>
+  <text x="66" y="786" font-size="15" fill="#475569">其他出口：用户点停止 / 切到别的 tab → stopTurn（abort + 通知页面取消）</text>
+  <text x="66" y="808" font-size="15" fill="#475569">页面在扩展装/重载前就开着 → sendTab 自动 executeScript 现场注入 6 个文件重试</text>
+
+  <!-- 底部说明 -->
+  <text x="48" y="870" font-size="13" fill="#94a3b8">模型再思考下一轮时，页面保持思考遮罩；上次画出的那一步仍留在遮罩上方可见。</text>
+</svg>

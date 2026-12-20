@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" width="1280" height="760" font-family="'Segoe Print','Segoe Script','Comic Sans MS','KaiTi','Microsoft YaHei',sans-serif">
+  <defs>
+    <filter id="sk" x="-4%" y="-4%" width="108%" height="108%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="3" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="sk2" x="-4%" y="-4%" width="108%" height="108%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.024" numOctaves="2" seed="11" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <marker id="ah" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M1 1 L11 6 L1 11" fill="none" stroke="#2b2b2b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="760" fill="#fdfcf8"/>
+  <text x="48" y="50" font-size="30" font-weight="700" fill="#232323">guide · 步骤线生命周期</text>
+  <text x="540" y="50" font-size="16" fill="#7a7a7a">一次调用 = 一条步骤线（1~8 步）· 先规划再执行 · 同一时刻屏上只有一步</text>
+
+  <!-- 入口 -->
+  <g filter="url(#sk)">
+    <rect x="48" y="84" width="290" height="66" rx="18" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="70" y="112" font-size="18" font-weight="700" fill="#1f2937">guide({ steps: [...] })</text>
+  <text x="70" y="136" font-size="15" fill="#475569">i = 0  依次取一步</text>
+
+  <!-- 找元素 -->
+  <g filter="url(#sk)">
+    <rect x="390" y="84" width="260" height="66" rx="18" fill="#fef3c7" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="412" y="112" font-size="17" fill="#92400e">查 selector（queryOne）</text>
+  <text x="412" y="136" font-size="15" fill="#92400e">找不到 / 不可见 → 失败</text>
+  <path d="M342 117 L 382 117" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+
+  <!-- 失败分支 -->
+  <g filter="url(#sk)">
+    <rect x="720" y="76" width="500" height="82" rx="18" fill="#ffe4e6" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="742" y="104" font-size="16" font-weight="700" fill="#9f1239">失败 / 取消 → break，后面的步骤不执行</text>
+  <text x="742" y="128" font-size="14" fill="#1f2937">结果 = {ok:false, error, step, selector}，已执行的部分一并回给模型</text>
+  <text x="742" y="148" font-size="14" fill="#1f2937">侧边栏把结果回给模型 → 模型继续 loop / 重新规划</text>
+  <path d="M650 117 L 712 117" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+  <text x="668" y="106" font-size="13" fill="#9f1239">失败</text>
+
+  <!-- 不在视口 -->
+  <path d="M520 154 L 520 172" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+  <text x="60" y="178" font-size="13" fill="#475569">不在视口 → scrollIntoView(center) + 等 3 帧</text>
+
+  <!-- 分支：有 button？ -->
+  <g filter="url(#sk)">
+    <rect x="390" y="176" width="260" height="62" rx="20" fill="#fef3c7" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="440" y="204" font-size="17" fill="#92400e">这一步有 button？</text>
+  <text x="440" y="228" font-size="14" fill="#92400e">（step.button 有没有给）</text>
+  <path d="M520 154 L 520 172" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+
+  <!-- 无按钮分支 -->
+  <g filter="url(#sk)">
+    <rect x="48" y="296" width="510" height="196" rx="18" fill="#dcfce7" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="70" y="328" font-size="19" font-weight="700" fill="#166534">无 button · 纯指引（不阻塞）</text>
+  <text x="70" y="360" font-size="15" fill="#1f2937">showStep：压暗 + 聚光开洞 + 文字标签</text>
+  <text x="70" y="388" font-size="15" fill="#1f2937">立即返回 {drawn:true, stayed:isLast}</text>
+  <text x="70" y="420" font-size="15" fill="#1f2937">· 不是最后一步：停 max(1600, 600 + 110×字数) ms 自动进下一步</text>
+  <text x="70" y="446" font-size="15" fill="#1f2937">　（可用 step.dwell 覆盖；下一步 showStep 替换它）</text>
+  <text x="70" y="472" font-size="15" fill="#1f2937">· 是最后一步：留在屏幕上，stayed:true</text>
+  <path d="M520 238 C 420 260, 300 270, 300 288" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+  <text x="352" y="270" font-size="14" fill="#166534">没有 button</text>
+
+  <!-- 有按钮分支 -->
+  <g filter="url(#sk)">
+    <rect x="620" y="286" width="600" height="300" rx="18" fill="#dbeafe" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="642" y="318" font-size="19" font-weight="700" fill="#1e3a8a">有 button · 共享点击（阻塞等待）</text>
+  <text x="642" y="350" font-size="15" fill="#1f2937">showStep：压暗 + 聚光 + 标签 + 按钮</text>
+  <text x="642" y="378" font-size="15" fill="#1f2937">等用户点：</text>
+  <text x="662" y="402" font-size="15" fill="#1f2937">· 点蒙版按钮 → el.click()（点击目标元素本身）</text>
+  <text x="662" y="426" font-size="15" fill="#1f2937">· 或者直接点洞里的真实元素（用户自己点）</text>
+  <text x="642" y="456" font-size="15" fill="#1f2937">点击后立刻观察：</text>
+  <text x="662" y="480" font-size="15" fill="#1f2937">· MutationObserver（忽略自己的 UI）→ 变化后静默 260ms</text>
+  <text x="662" y="504" font-size="15" fill="#1f2937">· URL 轮询（80ms）+ 硬超时 1.8s</text>
+  <text x="662" y="528" font-size="15" fill="#1f2937">· 结果 = {clicked:true, via, changed, urlChanged, url, title}</text>
+  <text x="642" y="558" font-size="15" fill="#1f2937">→ 进下一步（下一步的 showStep 替换这一屏）</text>
+  <path d="M520 238 C 640 250, 820 260, 860 278" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+  <text x="630" y="260" font-size="14" fill="#1e3a8a">有 button</text>
+
+  <!-- 下一步循环 -->
+  <path d="M280 492 L 280 620 L 590 620 L 590 250" fill="none" stroke="#0f766e" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah)"/>
+  <text x="360" y="612" font-size="15" fill="#0f766e" font-weight="700">i++ → 下一步</text>
+
+  <path d="M890 586 C 900 630, 760 655, 600 662" fill="none" stroke="#0f766e" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+
+  <!-- 结束 -->
+  <g filter="url(#sk)">
+    <rect x="48" y="662" width="560" height="62" rx="18" fill="#dcfce7" stroke="#2b2b2b" stroke-width="2.6"/>
+  </g>
+  <text x="70" y="688" font-size="16" font-weight="700" fill="#166534">步骤线跑完 → 返回 { ok:true, steps:[...], message } 给模型</text>
+  <text x="70" y="712" font-size="14" fill="#166534">蒙版生命周期 = 一次 run：run 结束（回答 / 停止 / 切 tab）统一 mp:clear</text>
+  <path d="M600 650 L 600 660" fill="none" stroke="#0f766e" stroke-width="2.6" stroke-linecap="round" marker-end="url(#ah)"/>
+
+  <text x="660" y="694" font-size="14" fill="#475569">屏上永远只有一步：showStep 开头 clearStep，替换而不是叠加。</text>
+  <text x="660" y="718" font-size="14" fill="#475569">洞外被 blocker 盖住：点空白 → 按钮抖一下提醒；滚轮被拦。</text>
+</svg>

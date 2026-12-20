@@ -29,53 +29,80 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 
 ## Agent 循环（runTurn）
 
-```
-用户发言
-  ├─ mp:info            拿当前页面（含视口元素索引）
-  ├─ mp:clear           清掉上一次的蒙版
-  ├─ push <agent_status> (user)   把页面交底给模型
-  └─ 循环 step = 0..MAX_STEPS-1
-       ├─ mp:busy(true)  遮罩
-       ├─ callModel()    流式请求，返回 tool_calls
-       ├─ 无工具调用 → 结束
-       ├─ 依次执行工具（mp:run）
-       │    └─ guide 返回 navigated / 失败 / 取消 → 断开后续工具调用
-       │         · navigated：等 URL 生效 → 等页面 complete → 重取 mp:info → 补一条 <agent_status>
-       │         · 失败 / 取消：把结果回给模型让它继续（不是结束 run）
-       ├─ 需要回看 → sleep → capturePage() → 附 [自动截图] user 消息
-       └─ 继续下一轮模型调用
-  finally: mp:clear（生命周期 = 一次 run）
-```
+![Agent Loop](assets/agent-loop.svg)
+
+一次用户发言 = 一轮 run，里面最多跑 `MAX_STEPS = 12` 次「模型 ↔ 工具」往返。
+
+**准备（每轮只做一次）**
+
+1. `mp:info` → 取 `{ title, url, vp, elements }`（`elements` = 当前视口可交互元素的紧凑索引，最多 30 条）。
+2. `mp:clear` → 清掉上一轮留下的蒙版与标注。
+3. 把 `agentStatus(info)` 作为一条 **user 角色** 的 `<agent_status>` 消息插到用户消息前面（标题 / URL / 视口 / 元素索引）。
+
+**循环体（每步）**
+
+| 步骤 | 做什么 | 细节 |
+| --- | --- | --- |
+| ① 思考遮罩 | `mp:busy(true, 'AI 正在思考…')` | 全屏半透明遮罩禁止点击 + 顶部胶囊；**不清掉**上一刻画出的那一步 |
+| ② 调模型 | `callModel({ messages, tools })` | 流式 SSE，`stream:true` + `stream_options.include_usage`；返回 `content` / `reasoning` / `tool_calls` / `usage`；`usage` 实时刷新工具栏的上下文圆环 |
+| ③ 判结束 | 没有 `tool_calls` | 这就是最终回答：`done = true`，记入 `history`（只留最近 16 条），进入 `finally` |
+| ④ 执行工具 | `mp:busy(false)` → 逐个 `mp:run` | 结果作为 `role:tool` 推回 messages；绘制类工具自动附一张 `[自动截图]` user 消息（`capturePage()`，缩到 ≤1280px JPEG） |
+| ⑤ 回到 ① | 下一轮模型调用 | 模型带着工具结果与截图继续规划 |
+
+**guide 的特殊收尾**
+
+- **页面跳转（navigated）**：点带 button 的步骤时整页导航 → 当前页 content script 被销毁，`sendTab` 的 Promise 被 reject。`waitTabMoved` 轮询 `chrome.tabs.get` 确认 URL 已变 → 记为 `{ ok:true, navigated:true, url, title }`，这条步骤线断开（`stopped`），等 `tab.status === 'complete'` → `pullInfo` 重新取 `mp:info` → 补一条 `<agent_status>` → **继续循环**让模型在新页面上继续规划。
+- **失败 / 被取消**：同样 `stopped`，把结果回给模型让它继续——**不是结束 run**。
+
+**出口**
+
+- 正常完成：最终回答入 `history` → `finally` 里 `mp:clear`。
+- 用户点停止 / 切到别的 tab（`chrome.tabs.onActivated`）：`stopTurn()` → `turnId++`、`abort()`、向页面发 `mp:clear`（取消等待中的引导步骤 + 撤遮罩 + 清标注）。
+- 页面在扩展装/重载前已开着：`sendTab` 收到 `lastError` 时用 `chrome.scripting.executeScript` 现场注入 `CONTENT_FILES`（6 个文件）再重试。
 
 ## guide 步骤线
 
-`guide({ steps: [{ selector, text?, button? }] })`
+![guide 步骤线生命周期](assets/guide-lifecycle.svg)
 
-```
-for step in steps:
-  runStep:
-    selector 找不到 / 不可见 → { ok:false, error }  → break
-    无 button → showStep(无按钮)，立即返回 { drawn:true }（不阻塞）
-                · 步骤线中间：按文字长度停留阅读时间（max(1600, 600 + 110×字数) ms，可用 step.dwell 覆盖）再进下一步（下一步 showStep 替换）
-                · 最后一步：留在屏幕上，结果标记 stayed:true
-    有 button → showStep(有按钮)，等点击：
-                · 点蒙版按钮 → el.click()（共享点击）
-                · 或用户直接点洞里的真实元素
-                → 开始观察：MutationObserver（忽略自己 UI 的变动）
-                             + URL 轮询 + 硬超时 1800ms
-                → DOM 稳定 260ms 后 resolve { clicked:true, via, changed, urlChanged, url, title }
-  break on !ok
-```
+`guide({ steps: [{ selector, text?, button?, dwell? }] })` —— 一次调用传 1~8 步（系统提示建议 1~4 步），执行期间不再请求模型。
 
-- 同一时刻屏幕上只有一步（`showStep` 开头 `clearStep`，替换而不是叠加）。
-- 蒙版 DOM：`#maskpilot-ui`（全屏、`pointer-events:none`）内：dim、spot（`box-shadow: 0 0 0 9999px rgba(6,8,12,.52)` 挖洞）、四个 blocker（洞外拦截点击/滚轮，点空白抖动按钮）、tipbox（文字 + 按钮，自动避让视口边缘）。
-- 目标元素的位置用 `requestAnimationFrame` 跟随（滚动、重排）。
+| 阶段 | 行为 |
+| --- | --- |
+| 定位 | `queryOne(selector)`；找不到 / 尺寸为 0 → 该步 `{ ok:false, error }` 并 **break** |
+| 进视口 | 不在视口里 → `scrollIntoView({ block:'center', behavior:'instant' })` + 等 3 帧 |
+| 无 button | `showStep(el, { text })` 后 **立即返回** `{ drawn:true, stayed:isLast }`：步骤线中间停 `max(1600, 600 + 110×字数)` ms（`step.dwell` 可覆盖）自动进下一步；最后一步留在屏幕上 |
+| 有 button | `showStep(el, { text, button }, trigger)` 后阻塞等用户：点蒙版按钮 → `el.click()`；或直接点洞里的真实元素 → 两者都进入「观察」 |
+| 观察 | `MutationObserver`（忽略自己 UI 的变动，变化后静默 260ms 才算稳定）+ URL 轮询 80ms + 硬超时 1800ms → resolve `{ ok, clicked:true, via, changed, urlChanged, url, title, ms }` |
+| 汇总 | 全部步骤结果按步骤序组成 `steps[]`，`message` 是每步一行的人读摘要；任一步失败/取消即 break |
+
+- **同一时刻屏上只有一步**：`showStep` 开头 `clearStep`，是替换而不是叠加。
+- **蒙版 DOM**（`src/content/overlay.js`）：`#maskpilot-ui`（全屏、`pointer-events:none`）里：`#mp-dim`、`#mp-spot`（`box-shadow: 0 0 0 9999px rgba(6,8,12,.52)` 挖洞）、四个 `.mp-blk` blocker（洞外拦截点击/滚轮，点空白 → 按钮抖一下 `mp-shake`）、`#mp-tipbox`（文字 + 按钮，自动避让视口边缘）、`#mp-pill`（busy 胶囊）。
+- 目标元素位置用 `requestAnimationFrame` 逐帧跟随（滚动、重排、侧边栏挤压）。
+- 生命周期 = 一次 run：`mp:clear` 在 `runTurn` 的 `finally` / `stopTurn` / 新对话时发。
+
+## 工具地图
+
+![工具地图](assets/tools-map.svg)
+
+所有工具以 **CSS 选择器** 锚定 DOM 元素，坐标由 `getBoundingClientRect()` 现场测量（iframe 内叠加 frame 偏移），模型不猜像素。
 
 ## 工具清单（`src/shared/tools-schema.js`）
 
-- `guide`：步骤线引导（见上）
-- `list_elements`：视口内可交互元素（与 `<agent_status>` 的索引共用 `collect()`）
-- `read_text`、`highlight`、`arrow`、`label`、`zoom`、`scroll_to`、`clear_marks`、`undo_mark`、`take_screenshot`
+| 工具 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `guide` | `steps[]`：`selector`、`text?`、`button?`、`dwell?` | `{ ok, steps[], message }` | 主力：步骤线引导（见上） |
+| `highlight` | `selector`、`color?`、`anim?`、`fill?`、`pad?` | `{ ok, drew:true, message }` | 圆角框圈出匹配元素（最多 10 个），自动滚到可见处 |
+| `arrow` | `from`、`to`、`color?`、`anim?` | `{ ok, drew:true, message }` | 从 from 元素边缘指向 to 元素边缘 |
+| `label` | `selector`、`text`、`side?`、`color?`、`size?`、`anim?` | `{ ok, drew:true, message }` | 元素旁写短字（≤16 字），自动避让视口边缘 |
+| `zoom` | `selector`、`scale?`（1~3）、`side?` | `{ ok, drew:true, message }` | 把元素画面放大截出来贴旁边 |
+| `scroll_to` | `selector`、`block?`（center/start/end） | `{ ok, shot:true, message }` | 滚到元素 |
+| `clear_marks` / `undo_mark` | —— | `{ ok, drew:true, message }` | 清空 / 撤销最近一个标注 |
+| `read_text` | `selector?`、`max?`（默认 4000） | `{ ok, message }` | 读整页或某元素文本（含矩形） |
+| `take_screenshot` | —— | `{ ok, shot:true, message }` | 拍一张当前页面（含蒙版） |
+| `list_elements` | `filter?`、`max?`（默认 60） | `{ ok, message }` | 视口内可交互元素索引；`<agent_status>` 已带，一般不用再调 |
+
+- 工具执行器在 `src/content/tools.js`；`drew`/`shot` 为 true 时 sidepanel 会在本轮工具执行完后附一张 `[自动截图]` 给模型核对。
+- 静态标注层是 `src/content/mask.js`（canvas，z-index 在引导蒙版之下）；引导蒙版是 `src/content/overlay.js`（DOM + CSS）。
 
 ## 模型与设置
 

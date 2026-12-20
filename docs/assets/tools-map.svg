@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800" font-family="'Segoe Print','Segoe Script','Comic Sans MS','KaiTi','Microsoft YaHei',sans-serif">
+  <defs>
+    <filter id="sk" x="-4%" y="-4%" width="108%" height="108%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="9" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="sk2" x="-4%" y="-4%" width="108%" height="108%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.024" numOctaves="2" seed="17" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <marker id="ah" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M1 1 L11 6 L1 11" fill="none" stroke="#2b2b2b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="800" fill="#fdfcf8"/>
+  <text x="48" y="50" font-size="30" font-weight="700" fill="#232323">ezbrowser · 工具地图</text>
+  <text x="420" y="50" font-size="16" fill="#7a7a7a">全部按 CSS 选择器锚定元素；坐标由页面实时测量，不猜像素</text>
+
+  <!-- ===== 第 1 组：引导（主力） ===== -->
+  <g filter="url(#sk)">
+    <rect x="48" y="84" width="560" height="292" rx="22" fill="#dbeafe" stroke="#2b2b2b" stroke-width="3"/>
+  </g>
+  <text x="76" y="122" font-size="23" font-weight="700" fill="#1e3a8a">① 引导 · 主力</text>
+  <text x="300" y="122" font-size="14" fill="#1e3a8a">带着用户一步步做 → 用 guide</text>
+
+  <g filter="url(#sk2)">
+    <rect x="76" y="142" width="504" height="214" rx="16" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
+  </g>
+  <text x="94" y="172" font-size="19" font-weight="700" fill="#1e3a8a">guide({ steps: [ { selector, text?, button?, dwell? } ] })</text>
+  <text x="94" y="200" font-size="15" fill="#1f2937">· 整页压暗 + 目标元素聚光开洞 + 文字标签 + 每步最多一个按钮</text>
+  <text x="94" y="226" font-size="15" fill="#1f2937">· 带 button：阻塞等用户点，点按钮 = 点目标元素（共享点击）</text>
+  <text x="94" y="252" font-size="15" fill="#1f2937">　点完观察 DOM / URL，结果回传（clicked · changed · url）</text>
+  <text x="94" y="278" font-size="15" fill="#1f2937">· 不带 button：画完即返回；步骤线中间按字数停留，末步留在屏上</text>
+  <text x="94" y="304" font-size="15" fill="#1f2937">· 先规划再执行：一次 1~4 步（最多 8），跳转 / 失败即中断回传</text>
+  <text x="94" y="334" font-size="14" fill="#64748b">例：guide({ steps: [ { selector:'#email', text:'先填邮箱' },</text>
+  <text x="110" y="352" font-size="14" fill="#64748b">{ selector:'#login', text:'点登录', button:'点这里' } ] })</text>
+
+  <!-- ===== 第 2 组：静态标注 ===== -->
+  <g filter="url(#sk)">
+    <rect x="660" y="84" width="572" height="316" rx="22" fill="#ffedd5" stroke="#2b2b2b" stroke-width="3"/>
+  </g>
+  <text x="688" y="122" font-size="23" font-weight="700" fill="#9a3412">② 静态标注 · 解释用</text>
+  <text x="940" y="122" font-size="14" fill="#9a3412">圈重点 / 讲关系 / 放大细节，不含点击</text>
+
+  <g filter="url(#sk2)">
+    <rect x="688" y="140" width="516" height="64" rx="14" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
+  </g>
+  <text x="706" y="166" font-size="17" font-weight="700" fill="#1f2937">highlight(selector, color?, anim?, fill?, pad?)</text>
+  <text x="706" y="190" font-size="14" fill="#475569">圆角框圈出匹配元素（可多个，最多 10 个），自动滚到可见处</text>
+
+  <g filter="url(#sk2)">
+    <rect x="688" y="212" width="250" height="64" rx="14" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
+  </g>
+  <text x="706" y="238" font-size="17" font-weight="700" fill="#1f2937">arrow(from, to)</text>
+  <text x="706" y="262" font-size="14" fill="#475569">从 from 边缘指向 to 边缘</text>
+
+  <g filter="url(#sk2)">
+    <rect x="946" y="212" width="258" height="64" rx="14" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
+  </g>
+  <text x="964" y="238" font-size="17" font-weight="700" fill="#1f2937">label(selector, text)</text>
+  <text x="964" y="262" font-size="14" fill="#475569">元素旁写短字（≤16 字），侧边可选</text>
+
+  <g filter="url(#sk2)">
+    <rect x="688" y="284" width="250" height="58" rx="14" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
+  </g>
+  <text x="706" y="308" font-size="17" font-weight="700" fill="#1f2937">zoom(selector, scale?)</text>
+  <text x="706" y="330" font-size="14" fill="#475569">放大元素画面 1~3 倍贴旁边</text>
+
+  <g filter="url(#sk2)">
+    <rect x="946" y="284" width="258" height="58" rx="14" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
+  </g>
+  <text x="964" y="308" font-size="16" font-weight="700" fill="#1f2937">scroll_to · clear_marks</text>
+  <text x="964" y="330" font-size="14" fill="#475569">滚到元素 · 清空 / undo_mark 撤销</text>
+
+  <g filter="url(#sk2)">
+    <rect x="688" y="350" width="516" height="38" rx="12" fill="#fff7ed" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="2 7" stroke-linecap="round"/>
+  </g>
+  <text x="700" y="366" font-size="11.5" fill="#9a3412">颜色 red/orange/yellow/green/blue/purple/pink/white/black　动效</text>
+  <text x="700" y="382" font-size="11.5" fill="#9a3412">none/blink/pulse/dash（仅 highlight、arrow）</text>
+
+  <!-- ===== 第 3 组：读页面 ===== -->
+  <g filter="url(#sk)">
+    <rect x="48" y="408" width="560" height="196" rx="22" fill="#dcfce7" stroke="#2b2b2b" stroke-width="3"/>
+  </g>
+  <text x="76" y="446" font-size="23" font-weight="700" fill="#166534">③ 读页面 · 了解情况</text>
+  <text x="310" y="446" font-size="14" fill="#166534">先看 &lt;agent_status&gt;，缺什么再调</text>
+
+  <g filter="url(#sk2)">
+    <rect x="76" y="466" width="244" height="72" rx="14" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
+  </g>
+  <text x="94" y="494" font-size="16" font-weight="700" fill="#1f2937">read_text(selector?)</text>
+  <text x="94" y="518" font-size="14" fill="#475569">读整页/某元素文本（≤4000）</text>
+
+  <g filter="url(#sk2)">
+    <rect x="334" y="466" width="246" height="72" rx="14" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
+  </g>
+  <text x="352" y="494" font-size="16" font-weight="700" fill="#1f2937">take_screenshot()</text>
+  <text x="352" y="518" font-size="14" fill="#475569">拍一张当前页面（含蒙版）</text>
+
+  <g filter="url(#sk2)">
+    <rect x="76" y="550" width="504" height="42" rx="12" fill="#f0fdf4" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="2 7" stroke-linecap="round"/>
+  </g>
+  <text x="94" y="577" font-size="14" fill="#166534">list_elements —— &lt;agent_status&gt; 已带视口元素索引，一般不必再调</text>
+
+  <!-- ===== 选择指南 ===== -->
+  <g filter="url(#sk)">
+    <rect x="660" y="420" width="572" height="196" rx="22" fill="#ffffff" stroke="#2b2b2b" stroke-width="3"/>
+  </g>
+  <text x="688" y="458" font-size="23" font-weight="700" fill="#232323">怎么选？</text>
+
+  <g filter="url(#sk2)">
+    <rect x="688" y="476" width="516" height="42" rx="12" fill="#dbeafe" stroke="#2b2b2b" stroke-width="2"/>
+  </g>
+  <text x="706" y="503" font-size="16" fill="#1e3a8a">要带着用户一步步做 → guide（一次规划整条步骤线）</text>
+
+  <g filter="url(#sk2)">
+    <rect x="688" y="526" width="516" height="42" rx="12" fill="#ffedd5" stroke="#2b2b2b" stroke-width="2"/>
+  </g>
+  <text x="706" y="553" font-size="15" fill="#9a3412">只是解释 / 圈重点 / 讲关系 → highlight + arrow + label（+ zoom）</text>
+
+  <g filter="url(#sk2)">
+    <rect x="688" y="576" width="516" height="30" rx="12" fill="#dcfce7" stroke="#2b2b2b" stroke-width="2"/>
+  </g>
+  <text x="706" y="597" font-size="15" fill="#166534">看不懂页面 → read_text / take_screenshot</text>
+
+  <!-- ===== 生命周期条 ===== -->
+  <g filter="url(#sk2)">
+    <rect x="48" y="632" width="1184" height="66" rx="16" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2.2" stroke-dasharray="2 8" stroke-linecap="round"/>
+  </g>
+  <text x="70" y="660" font-size="16" font-weight="700" fill="#334155">生命周期：蒙版 = 一次 run —— 每轮发言前 mp:clear；run 结束（回答 / 停止 / 切 tab）统一清掉。</text>
+  <text x="70" y="684" font-size="15" fill="#475569">guidance 带 button 的步骤阻塞等点击；被点击 / 跳转 / 失败都会立刻把结果回给模型 → 模型接着规划下一步。</text>
+
+  <!-- 底部：返回值一览 -->
+  <text x="48" y="734" font-size="14" fill="#64748b">返回结构：guide → { ok, steps:[{step, selector, ok, clicked?, via?, changed?, urlChanged?, url, title?, drawn?, stayed?, error?}], message }</text>
+  <text x="48" y="758" font-size="14" fill="#64748b">其他工具 → { ok, message, drew? / shot? }；绘制类结果自动附一张最新截图给模型核对。</text>
+  <text x="48" y="782" font-size="14" fill="#64748b">注入兜底：页面在扩展安装 / 重载前就已打开时，sendTab 会 executeScript 现场注入 6 个文件后重试。</text>
+</svg>

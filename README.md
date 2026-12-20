@@ -66,6 +66,13 @@ npm run pack    # 生成 dist/ezbrowser-v<version>.zip（可直接解压加载 /
 
 详细设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
+讲解图（手绘风格 SVG，矢量）：
+
+- 整体架构：[docs/assets/architecture.svg](docs/assets/architecture.svg)
+- Agent Loop：[docs/assets/agent-loop.svg](docs/assets/agent-loop.svg)
+- guide 步骤线生命周期：[docs/assets/guide-lifecycle.svg](docs/assets/guide-lifecycle.svg)
+- 工具地图：[docs/assets/tools-map.svg](docs/assets/tools-map.svg)
+
 ## 目录
 
 ```
@@ -87,8 +94,12 @@ assets/                  图标
 
 dev/harness.html         本地测试页（模拟登录表单，可脚本调用 runGuide 验证引导流程）
 docs/
-  ARCHITECTURE.md        架构说明（消息协议、agent 循环、guide 生命周期）
-  assets/architecture.svg 手绘风格架构图
+  ARCHITECTURE.md        架构说明（消息协议、agent 循环、guide 生命周期、工具清单）
+  assets/
+    architecture.svg     手绘风格整体架构图
+    agent-loop.svg       手绘风格 Agent Loop 讲解图
+    guide-lifecycle.svg  手绘风格 guide 步骤线生命周期图
+    tools-map.svg        手绘风格工具地图
 scripts/
   check.mjs              语法检查 + manifest 校验
   pack.mjs               零依赖打包 zip → dist/

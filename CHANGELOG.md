@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### 文档
+- 新增手绘风格讲解图：`docs/assets/agent-loop.svg`（runTurn 循环）、`docs/assets/guide-lifecycle.svg`（guide 步骤线生命周期）、`docs/assets/tools-map.svg`（工具地图）；`docs/ARCHITECTURE.md` 里的 ASCII 代码块换成图片 + 详细表格（Agent 循环逐步说明、工具清单参数/返回）。
+
 ### 变更
 - 目录重整：运行时源码统一收进 `src/`（`background.js`、`sidepanel.*`、`content/`、`shared/` 全部迁入），图标改为 `assets/`；根目录只留 manifest / 配置 / 文档。
 - 架构图改为手绘风格 SVG：`docs/assets/architecture.svg`（嵌入 `docs/ARCHITECTURE.md` 顶部，不再用 ASCII 代码画图）。
