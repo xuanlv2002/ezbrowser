@@ -19,6 +19,7 @@
   var myWindowId = null;
   var runTabId = null; // 当前正在驱动的 tab（Agent 操作的是「当前激活的 tab」；点击开新标签页时会被接管）
   var recentTabs = []; // 最近创建的 tab：用来识别「点击打开了新标签页」
+  var guideWatch = null; // 正在等用户点击的 guide 调用：{ tabId, since, until }（判断新激活的 tab 是不是它点开的）
 
   var msgsBox = document.getElementById('msgs');
   var input = document.getElementById('input');
@@ -487,19 +488,31 @@
     return t;
   }
 
-  /* 点击后是否开了新标签页：在 sinceTs 之后创建的 tab（opener 是本 tab，或同窗口新建的）。
-     取到就消费掉（从 recentTabs 移除），每次点击只接管一次。 */
+  /* 新标签页是引导点击打开的？须是这次 guide 调用开始之后创建的，且 opener 是本 tab
+     （个别 window.open 不带 openerTabId：同窗口、无 opener 的也算）。 */
+  function isGuideOpened(x, fromTabId, sinceTs) {
+    if (!x || x.id === fromTabId) return false;
+    if (x.ts < (sinceTs || 0) - 100) return false;
+    if (x.openerTabId === fromTabId) return true;
+    return x.openerTabId == null && myWindowId != null && x.windowId === myWindowId;
+  }
+
+  /* 点击后是否开了新标签页：在 sinceTs 之后创建的 tab。取到就消费掉（从 recentTabs 移除），每次点击只接管一次。 */
   function takeOpenedTab(fromTabId, sinceTs) {
-    var cut = (sinceTs || 0) - 100;
     var hit = null;
     var rest = [];
     for (var i = 0; i < recentTabs.length; i++) {
       var x = recentTabs[i];
-      var match = x.ts >= cut && x.id !== fromTabId && (x.openerTabId === fromTabId || (myWindowId != null && x.windowId === myWindowId));
-      if (match) { if (!hit || x.ts > hit.ts) hit = x; } else rest.push(x);
+      if (isGuideOpened(x, fromTabId, sinceTs)) { if (!hit || x.ts > hit.ts) hit = x; } else rest.push(x);
     }
     if (hit) recentTabs = rest;
     return hit;
+  }
+
+  /* onActivated 时用：新激活的 tab 是不是当前这条 guide 正在等用户点击时打开的？ */
+  function isGuideOpenedTab(tabId) {
+    if (!guideWatch || Date.now() > guideWatch.until) return false;
+    return recentTabs.some(function (x) { return x.id === tabId && isGuideOpened(x, guideWatch.tabId, guideWatch.since); });
   }
 
   async function runTurn(text, turn, tabId, myTurn, signal) {
@@ -562,6 +575,7 @@
           var args = parseArgs(tc.function && tc.function.arguments);
           var toolEl = addTool(g, TOOL_LABEL[name] || name || 'tool', args);
           var toolStartedAt = Date.now();
+          if (name === 'guide') guideWatch = { tabId: tabId, since: toolStartedAt, until: Date.now() + 4000 };
           var result;
           try { result = await sendTab(tabId, { type: 'mp:run', name: name, args: args }); }
           catch (e) {
@@ -576,14 +590,25 @@
           }
           if (myTurn !== turnId) return;
 
+          /* 页面变后台但这一步根本没被点过 = 用户自己切走了：立刻停止（不等 onActivated 的 200ms 延迟判定）。 */
+          if (name === 'guide') {
+            var hs = (result && result.steps) || [];
+            var hl = hs[hs.length - 1];
+            if (hl && hl.hidden && !hl.clicked) { stopTurn('切到了别的标签页，Agent 已停止'); return; }
+          }
+
           /* 有的按钮是「打开新标签页」（target=_blank / window.open）：原页面没变化（页面变后台时 content script
-             会提前结束这一步），新 tab 已创建并激活。检测到就把运行目标切到新 tab，照常继续这条 run。 */
+             会提前结束这一步），新 tab 已创建并激活。检测到就把运行目标切到新 tab，照常继续这条 run。
+             只有「这一步真的点过」才接管：没点击却变了后台 = 用户自己切走了，不认领。 */
           if (name === 'guide' && !(result && result.navigated)) {
-            var newTab = takeOpenedTab(tabId, toolStartedAt);
+            var sres0 = (result && result.steps) || [];
+            var lastStep0 = sres0[sres0.length - 1];
+            var newTab = (lastStep0 && lastStep0.clicked) ? takeOpenedTab(tabId, toolStartedAt) : null;
             if (newTab) {
-              var nt = await waitTabComplete(newTab.id, 5000);
+              // 先把运行目标切到新 tab（不等加载完）：接管期间到达的 tabs.onActivated 才不会被当成「切到别的标签页」而停掉
               tabId = newTab.id;
               runTabId = newTab.id;
+              var nt = await waitTabComplete(newTab.id, 5000);
               navigated = true;
               result = {
                 ok: true, openedTab: true, tabId: newTab.id,
@@ -593,6 +618,7 @@
               };
             }
           }
+          if (name === 'guide') guideWatch = null;
 
           finishTool(toolEl, result);
           msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
@@ -897,9 +923,16 @@
       chrome.tabs.onActivated.addListener(function (info) {
         if (myWindowId != null && info.windowId !== myWindowId) return;
         if (!busy || info.tabId === runTabId) return;
-        var isNew = recentTabs.some(function (x) { return x.id === info.tabId; });
-        if (isNew) return; // 可能是点击打开了新标签页：交给 runTurn 里的接管逻辑
-        stopTurn('切到了别的标签页，Agent 已停止');
+        // 引导点击可能刚打开并切到了新标签页（tabs.onCreated / onActivated 的到达顺序不保证，
+        // 接管也要等 guide 返回后才登记）：先等一拍再判定——是引导点开的新标签页就交给 runTurn 接管，
+        // 否则（用户切到了别的 tab）立刻停止。
+        var myTurn = turnId;
+        setTimeout(function () {
+          if (myTurn !== turnId || !busy) return;
+          if (info.tabId === runTabId) return; // 期间已被接管
+          if (isGuideOpenedTab(info.tabId)) return; // 点击打开的新标签页：交给 runTurn 里的接管逻辑
+          stopTurn('切到了别的标签页，Agent 已停止');
+        }, 200);
       });
     } catch (e) {}
 

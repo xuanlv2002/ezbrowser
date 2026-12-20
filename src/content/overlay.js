@@ -282,14 +282,15 @@
         if (finished) return;
         var urlChanged = location.href !== beforeUrl;
         end({
-          ok: true, via: v, clicked: true, changed: mutated || urlChanged, urlChanged: urlChanged,
+          // via 为空 = 没看到点击（比如用户直接切走了 tab、页面变后台），clicked 跟着为 false
+          ok: true, via: v || '', clicked: !!v, changed: mutated || urlChanged, urlChanged: urlChanged,
           hidden: !!hidden,
           url: location.href, title: document.title, ms: Date.now() - started,
         });
       }
       /* 点击后页面变成后台（打开了新标签页 / 用户切走了）：不再苦苦等超时，立刻结束这一步 */
       function onVis() {
-        if (document.visibilityState === 'hidden') finish(via || 'button', true);
+        if (document.visibilityState === 'hidden') finish(via, true);
       }
       function startObserve(v) {
         if (mo) return;
@@ -342,8 +343,10 @@
         continue;
       }
       if (r.clicked) {
-        lines.push((i + 1) + '. 用户点了（' + (r.via === 'button' ? '蒙版按钮' : '直接点了目标元素') + '），' +
+        lines.push((i + 1) + '. 用户点了（' + (r.via === 'button' ? '蒙版按钮' : r.via === 'target' ? '直接点了目标元素' : r.via) + '），' +
           (r.hidden ? '页面变后台（可能打开了新标签页）' : r.changed ? '页面有变化' : '页面没看到变化') + '；URL ' + r.url + '；标题 ' + r.title + (r.urlChanged ? '（已跳转）' : ''));
+      } else if (r.hidden) {
+        lines.push((i + 1) + '. 页面切到了后台（没看到点击：用户切走了）');
       } else {
         lines.push((i + 1) + '. 已展示（无按钮）' + (r.stayed ? '，留在屏幕上等你下一步' : '，接着进入下一步'));
       }
@@ -370,7 +373,7 @@
       r.step = i + 1;
       r.selector = st.selector;
       var isLast = i === steps.length - 1;
-      if (!r.clicked && !r.input && r.ok) r.stayed = isLast;
+      if (r.drawn && isLast) r.stayed = true;
       results.push(r);
       if (!r.ok) break; // 失败 / 取消：后面的步骤不再执行
       if (r.hidden) break; // 点击后页面切到后台（打开了新标签页）：这条步骤线到此为止

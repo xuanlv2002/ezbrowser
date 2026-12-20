@@ -10,6 +10,13 @@
 ### 文档
 - 新增讲解图：`docs/assets/agent-loop.svg`（runTurn 循环）、`docs/assets/guide-lifecycle.svg`（guide 步骤线生命周期）、`docs/assets/tools-map.svg`（工具地图）；`docs/ARCHITECTURE.md` 里的 ASCII 代码块换成图片 + 详细表格（Agent 循环逐步说明、工具清单参数/返回）。
 
+### 修复
+- 切 tab 的停止判定：> 用户切到其它 tab 立刻停止；但「引导点击按钮打开新标签页并切过去」不误停。
+  - `overlay.js`：没看到点击就变后台（`visibilitychange` 时 `via` 为空）→ 返回 `clicked:false`、`via:''`，不再冒充「点了按钮」；sidepanel 见到 `hidden && !clicked` 直接 `stopTurn`。
+  - 接管收紧：只有这一步 `clicked` 才认领新标签页；新标签页须为这次 guide 调用期间由原 tab 打开（`openerTabId === 原 tab`，或无 opener 的同窗口新建）。
+  - `onActivated` 延 200ms 再判定（`onCreated`/`onActivated` 到达顺序不保证），先看是否已被接管 / 是否当前 guide 期间打开的；先登记 `runTabId = 新 tab` 再等加载，避免接管期间被误判为切走。
+  - 新增 `dev/panel-mock.html` + `dev/mock-chrome.js`：mock chrome 环境端到端验证 openTab / openTabEarly / switchAway / blockingSwitch。
+
 ### 变更
 - 目录重整：运行时源码统一收进 `src/`（`background.js`、`sidepanel.*`、`content/`、`shared/` 全部迁入），图标改为 `assets/`；根目录只留 manifest / 配置 / 文档。
 - 架构图改为 SVG：`docs/assets/architecture.svg`（嵌入 `docs/ARCHITECTURE.md` 顶部，不再用 ASCII 代码画图）。

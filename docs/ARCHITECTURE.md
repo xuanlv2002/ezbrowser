@@ -59,10 +59,11 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 
 **新标签页接管（点了会开新标签页的按钮）**
 
-1. 点击后原页面变后台 → `overlay.js` 的 `visibilitychange` 监听立刻结束这一步：`{ ok:true, clicked:true, hidden:true, changed:false }`，guide 步骤线 break（后续步骤不在原 tab 上执行）。
+1. 点击后原页面变后台 → `overlay.js` 的 `visibilitychange` 监听立刻结束这一步：`{ ok:true, clicked:true, via:'button'|'target', hidden:true }`，guide 步骤线 break。**没看到点击就变后台**（`via:''`、`clicked:false`）= 用户自己切走了：sidepanel 直接 `stopTurn`。
 2. `chrome.tabs.onCreated` 持续记录最近创建的 tab（`recentTabs`：`{id, windowId, openerTabId, ts}`，保留 15s）。
-3. guide 返回后，`takeOpenedTab(runTabId, toolStartedAt)` 找匹配（`openerTabId === 原 tab` 或同窗口新建）→ 消费掉；`chrome.tabs.onActivated` 期间也不把这个新 tab 当成「用户切走」去 stopTurn。
-4. 接管：`tabId = runTabId = 新 tab` → `waitTabComplete` 等加载完 → 结果替换为 `{ ok:true, openedTab:true, tabId, url, title, message }` → 与整页跳转同一个分支：`pullInfo` 重取 `mp:info` → 补一条新标签页的 `<agent_status>` → 继续循环。
+3. 只有这一步真的被点过（`lastStep.clicked`）才接管：`takeOpenedTab(runTabId, toolStartedAt)` 匹配 `ts >= guide 调用开始` 且 `openerTabId === 原 tab`（个别 `window.open` 不带 opener：同窗口、无 opener 的也算）→ 消费掉。
+4. `chrome.tabs.onActivated` 不立即判定，延 200ms 再看（`onCreated`/`onActivated` 到达顺序不保证，接管也要等 guide 返回才登记）：`info.tabId === runTabId` 或 `isGuideOpenedTab(tabId)`（当前有 guide 在等用户点击，且该 tab 是这次 guide 期间由原 tab 打开的）→ 放行给接管；否则（用户切到了别的 tab）→ `stopTurn`。
+5. 接管：**先** `tabId = runTabId = 新 tab`（不等加载完，避免接管期间到达的 onActivated 被当成切走）→ `waitTabComplete` 等加载完 → 结果替换为 `{ ok:true, openedTab:true, tabId, url, title, message }` → 与整页跳转同一个分支：`pullInfo` 重取 `mp:info` → 补一条新标签页的 `<agent_status>` → 继续循环。
 
 **guide 的特殊收尾**
 
@@ -73,7 +74,7 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 **出口**
 
 - 正常完成：最终回答入 `history` → `finally` 里 `mp:clear`。
-- 用户点停止 / 切到别的 tab（`chrome.tabs.onActivated`，且不是 Agent 点开的新标签页）：`stopTurn()` → `turnId++`、`abort()`、向页面发 `mp:clear`（取消等待中的引导步骤 + 撤遮罩 + 清标注）。会话历史不丢，在新 tab 继续聊天即可。
+- 用户点停止 / 切到别的 tab（`chrome.tabs.onActivated`，且不是引导点击刚打开的新标签页）：`stopTurn()` → `turnId++`、`abort()`、向页面发 `mp:clear`（取消等待中的引导步骤 + 撤遮罩 + 清标注）。会话历史不丢，在新 tab 继续聊天即可。验证脚本：`dev/panel-mock.html` + `dev/mock-chrome.js`（模拟 openTab / openTabEarly / switchAway / blockingSwitch）。
 - 页面在扩展装/重载前已开着：`sendTab` 收到 `lastError` 时用 `chrome.scripting.executeScript` 现场注入 `CONTENT_FILES`（6 个文件）再重试。
 
 ## guide 步骤线
