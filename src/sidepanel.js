@@ -5,7 +5,7 @@
   var DEFAULTS = { baseUrl: 'https://api.deepseek.com/v1', apiKey: '', model: 'deepseek-chat', contextWindow: 128000 };
   var SESSION_KEY = 'ezbrowser.session'; // 共享会话：所有 tab 共用一个会话框（侧边栏文档按窗口共享）
   var INSTANCE_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
-  var MAX_STEPS = 12;
+  var MAX_STEPS = 128;
   var SHOT_MAX_W = 1280;
   var MAX_HISTORY = 16;
 
