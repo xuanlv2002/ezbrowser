@@ -25,8 +25,6 @@ Agent → 先点亮「邮箱」输入框，说“先填邮箱”
 
 ## 演示
 
-架构图（手绘风格 SVG，矢量可缩放）：
-
 ![整体架构](docs/assets/architecture.svg)
 
 | 图 | 说明 |
@@ -109,10 +107,10 @@ dev/harness.html         本地测试页（模拟登录表单，可脚本调用 
 docs/
   ARCHITECTURE.md        架构说明（消息协议、agent 循环、guide 生命周期、工具清单）
   assets/
-    architecture.svg     手绘风格整体架构图
-    agent-loop.svg       手绘风格 Agent Loop 讲解图
-    guide-lifecycle.svg  手绘风格 guide 步骤线生命周期图
-    tools-map.svg        手绘风格工具地图
+    architecture.svg     整体架构
+    agent-loop.svg       Agent Loop
+    guide-lifecycle.svg  guide 步骤线生命周期
+    tools-map.svg        工具地图
 scripts/
   check.mjs              语法检查 + manifest 校验
   pack.mjs               零依赖打包 zip → dist/

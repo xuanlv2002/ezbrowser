@@ -3,11 +3,11 @@
 ## Unreleased
 
 ### 文档
-- 新增手绘风格讲解图：`docs/assets/agent-loop.svg`（runTurn 循环）、`docs/assets/guide-lifecycle.svg`（guide 步骤线生命周期）、`docs/assets/tools-map.svg`（工具地图）；`docs/ARCHITECTURE.md` 里的 ASCII 代码块换成图片 + 详细表格（Agent 循环逐步说明、工具清单参数/返回）。
+- 新增讲解图：`docs/assets/agent-loop.svg`（runTurn 循环）、`docs/assets/guide-lifecycle.svg`（guide 步骤线生命周期）、`docs/assets/tools-map.svg`（工具地图）；`docs/ARCHITECTURE.md` 里的 ASCII 代码块换成图片 + 详细表格（Agent 循环逐步说明、工具清单参数/返回）。
 
 ### 变更
 - 目录重整：运行时源码统一收进 `src/`（`background.js`、`sidepanel.*`、`content/`、`shared/` 全部迁入），图标改为 `assets/`；根目录只留 manifest / 配置 / 文档。
-- 架构图改为手绘风格 SVG：`docs/assets/architecture.svg`（嵌入 `docs/ARCHITECTURE.md` 顶部，不再用 ASCII 代码画图）。
+- 架构图改为 SVG：`docs/assets/architecture.svg`（嵌入 `docs/ARCHITECTURE.md` 顶部，不再用 ASCII 代码画图）。
 - 新增上下文窗口用量指示：工具栏显示「圆环 + 已用 / 窗口」（如 `12.4k / 128k`），每次模型响应后按 usage（prompt + completion）实时刷新；达到 70% / 90% 变色提醒；点击可修改窗口大小（设置里新增「上下文窗口（tokens）」，默认 128000）；新对话归零。
 - 顶栏合并：「新对话」与「清空蒙版」合为一个按钮——点「新对话」同时清空会话上下文与当前页的蒙版/标注（移除独立的垃圾桶图标）。
 - 放慢引导节奏：步骤线中间的无按钮步骤从固定 700ms 改为按文字长度计算阅读停留 `max(1600, 600 + 110×字数)` ms，可用 `step.dwell` 显式覆盖；文字/聚光/按钮淡入淡出略延长（.16s → .24s，标签新增淡入上浮，按钮淡入延迟 140ms）。
