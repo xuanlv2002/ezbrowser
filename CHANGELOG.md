@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### 新增
+- 打断记录：用户主动停止 / 切换标签页导致一轮被打断时，对话记录里插入一条 user 角色的 `<end_reason>\n停止原因: …\n停止时间: yyyy-MM-dd HH:mm:ss\n</end_reason>` 消息（同时把本轮未写入 history 的用户请求补进去），持久化进共享会话；UI 以弱化的 `end-reason` 气泡显示，重载后恢复；系统提示告知模型它不是指令。
 - `guide` 新增输入型步骤 `input:true`：聚光照亮并自动聚焦输入框/文本域，阻塞等用户填写后点蒙版按钮确认（默认文案「填好了，继续」），结果带回用户填的值 `value` / `filled`，再继续下一步。解决“需要填写的步骤还没填就自动跳到下一步”的问题。
 - 所有 tab 共用一个会话框：侧边栏改为按窗口共享（background 用全局 `sidePanel.setOptions({ path, enabled })`，不再按 tab 绑定）；会话历史存 `chrome.storage.local` 的 `ezbrowser.session`（`history` + `contextUsage`），面板启动/重载时恢复并可重新渲染对话记录，`storage.onChanged` 同步其它窗口的写入。切 tab 不换会话；Agent 总是操作当前激活的 tab。
 - 「点击开新标签页」支持（target=_blank / window.open）：点击后原页面变后台 → content script 用 `visibilitychange` 立即结束这一步（`hidden:true`，步骤线 break）；sidepanel 用 `chrome.tabs.onCreated` 记录的新 tab 识别并接管（切到新 tab → 等加载完 → 重取 `mp:info` → 补一条新标签页的 `<agent_status>`），结果标记 `openedTab:true` 回给模型继续。

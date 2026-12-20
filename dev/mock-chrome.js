@@ -111,10 +111,14 @@
       local: {
         get: function (keys, cb) {
           var o = {};
+          try {
+            var saved = JSON.parse(localStorage.getItem('mock-chrome-storage') || '{}');
+            Object.keys(saved).forEach(function (k) { M.storage[k] = saved[k]; });
+          } catch (e) {}
           (Array.isArray(keys) ? keys : [keys]).forEach(function (k) { if (M.storage[k] !== undefined) o[k] = M.storage[k]; });
           cb(o);
         },
-        set: function (o) { Object.assign(M.storage, o); },
+        set: function (o) { Object.assign(M.storage, o); try { localStorage.setItem('mock-chrome-storage', JSON.stringify(M.storage)); } catch (e) {} },
       },
       onChanged: { addListener: function () {} },
     },

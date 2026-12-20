@@ -69,6 +69,13 @@
     background: var(--bg-invert); color: var(--fg-invert);
     padding: 8px 12px; border-radius: 13px 13px 4px 13px; white-space: pre-wrap; word-break: break-word;
   }
+  /* 停止/切 tab 时插入的 <end_reason> 块：仍是 user 消息，但样式弱化区分 */
+  .msg.user.end-reason {
+    align-self: center; max-width: 94%;
+    background: var(--bg-soft); color: var(--muted); border: 1px solid var(--line);
+    border-radius: 10px; padding: 6px 10px;
+    font-family: var(--font-mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap;
+  }
   .step { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .md { word-break: break-word; }
   .md:empty { display: none; }

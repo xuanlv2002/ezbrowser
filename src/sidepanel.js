@@ -20,6 +20,7 @@
   var runTabId = null; // 当前正在驱动的 tab（Agent 操作的是「当前激活的 tab」；点击开新标签页时会被接管）
   var recentTabs = []; // 最近创建的 tab：用来识别「点击打开了新标签页」
   var guideWatch = null; // 正在等用户点击的 guide 调用：{ tabId, since, until }（判断新激活的 tab 是不是它点开的）
+  var pendingUserText = null; // 本轮用户消息原文：runTurn 正常结束时才入 history；被打断时由 stopTurn 补入
 
   var msgsBox = document.getElementById('msgs');
   var input = document.getElementById('input');
@@ -79,6 +80,22 @@
     msgsBox.appendChild(b);
     scrollToEnd();
     return b;
+  }
+
+  // <end_reason> 块（user 角色）：用户主动停止 / 切换标签页导致上一轮被打断
+  function isEndReason(m) {
+    return m && m.role === 'user' && /^<end_reason>[\s\S]*<\/end_reason>\s*$/.test(String(m.content || ''));
+  }
+  function addUserEndReason(text) {
+    var b = addUser(text);
+    b.classList.add('end-reason');
+    return b;
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function endReasonText(reason) {
+    var d = new Date();
+    var t = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+    return '<end_reason>\n停止原因: ' + reason + '\n停止时间: ' + t + '\n</end_reason>';
   }
 
   function addTurn() {
@@ -429,6 +446,7 @@
       '4. 标注文字简短（≤16 字）。每轮结束时用 1~3 句话告诉用户现在在做什么，用用户的语言。',
       '5. 颜色：red orange yellow green blue purple pink white black；anim：none / blink / pulse / dash（仅 highlight、arrow）。',
       '6. 位置由页面实时测量（CSS 选择器锚定），不要自己估算像素坐标，也不要从截图里量。',
+      '7. 对话里出现 user 角色的 <end_reason>…</end_reason> 块，表示上一轮被用户打断（主动停止 / 切换了标签页），停止原因与时间在块里；它不是用户的指令，结合上文接着帮用户就行。',
       '',
       'current_page: ' + info.title + ' | ' + info.url,
     ].join('\n');
@@ -536,6 +554,7 @@
     var finalText = '';
     var done = false;
     runTabId = tabId;
+    pendingUserText = text;
 
     try {
       for (var step = 0; step < MAX_STEPS; step++) {
@@ -594,7 +613,7 @@
           if (name === 'guide') {
             var hs = (result && result.steps) || [];
             var hl = hs[hs.length - 1];
-            if (hl && hl.hidden && !hl.clicked) { stopTurn('切到了别的标签页，Agent 已停止'); return; }
+            if (hl && hl.hidden && !hl.clicked) { stopTurn('切换了标签页'); return; }
           }
 
           /* 有的按钮是「打开新标签页」（target=_blank / window.open）：原页面没变化（页面变后台时 content script
@@ -689,10 +708,12 @@
     history.push({ role: 'user', content: text });
     history.push({ role: 'assistant', content: finalText || '（已在页面上标注）' });
     if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+    pendingUserText = null;
     saveSession();
     } finally {
       if (myTurn === turnId) {
         runTabId = null;
+        pendingUserText = null;
         // 蒙版生命周期 = Agent 一次 run：run 结束（最终回答 / 出错 / 到达上限）就把蒙版、聚光、标注整层清掉
         sendTab(tabId, { type: 'mp:clear' }).catch(function () {});
       }
@@ -751,6 +772,7 @@
       try { await sendTab(tabId, { type: 'mp:clear' }); } catch (e) {}
     }
     history = [];
+    pendingUserText = null;
     lastShot = null;
     contextUsage = null;
     renderCtx();
@@ -759,7 +781,11 @@
     bindSug();
   }
 
-  function stopTurn(note) {
+  /* 打断一轮（用户点停止 / 切换标签页）：
+     - 中断模型请求与页面上的引导；
+     - 对话记录里补入本轮的用户消息（还没入过 history）+ 一条 user 角色的 <end_reason> 块（停止原因 / 停止时间）。 */
+  function stopTurn(reason) {
+    reason = reason || '用户主动停止';
     turnId++;
     if (currentAbort) { try { currentAbort.abort(); } catch (e) {} }
     currentAbort = null;
@@ -771,7 +797,14 @@
     }
     busy = false;
     updateSendBtn();
-    addNote(note || '已停止');
+    var ut = pendingUserText;
+    pendingUserText = null;
+    if (ut) history.push({ role: 'user', content: ut });
+    var endText = endReasonText(reason);
+    history.push({ role: 'user', content: endText });
+    if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+    saveSession();
+    addUserEndReason(endText);
   }
 
   function fmtTokens(n) {
@@ -826,7 +859,8 @@
     for (var i = 0; i < history.length; i++) {
       var m = history[i];
       if (m.role === 'user') {
-        addUser(m.content);
+        if (isEndReason(m)) addUserEndReason(m.content);
+        else addUser(m.content);
       } else if (m.role === 'assistant') {
         var t = addTurn();
         var md = el('div', 'md');
@@ -890,7 +924,7 @@
   function init() {
     emptyHTML = msgsBox.innerHTML;
     sendBtn.addEventListener('click', function () {
-      if (busy) { stopTurn(); return; }
+      if (busy) { stopTurn('用户主动停止'); return; }
       sendText(input.value);
     });
     input.addEventListener('input', function () { fitInput(); updateSendBtn(); });
@@ -931,7 +965,7 @@
           if (myTurn !== turnId || !busy) return;
           if (info.tabId === runTabId) return; // 期间已被接管
           if (isGuideOpenedTab(info.tabId)) return; // 点击打开的新标签页：交给 runTurn 里的接管逻辑
-          stopTurn('切到了别的标签页，Agent 已停止');
+          stopTurn('切换了标签页');
         }, 200);
       });
     } catch (e) {}
