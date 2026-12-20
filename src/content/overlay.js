@@ -9,7 +9,7 @@
   if (MP.Overlay) return;
   var Z = 2147483646;
 
-  var root = null, dimEl, pillEl, pillTxt, spotEl, tipbox, tipEl, btnEl, exitEl, blks = [];
+  var root = null, dimEl, busyBlk, pillEl, pillTxt, spotEl, spotDim, tipbox, tipEl, btnEl, exitEl, blks = [];
   var folRaf = 0, stepEl = null, lastHole = null;
   var cancelFn = null; // 当前等待用户点击的步骤的取消函数
 
@@ -18,8 +18,12 @@
     '#maskpilot-ui div,#maskpilot-ui button,#maskpilot-ui span,#maskpilot-ui i{box-sizing:border-box!important;margin:0!important;letter-spacing:normal!important;text-transform:none!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;font-family:inherit!important;}',
     '#mp-dim{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;background:rgba(6,8,12,.46)!important;opacity:0!important;transition:opacity .24s ease;pointer-events:none!important;}',
     '#mp-dim.on{opacity:1!important;pointer-events:auto!important;}',
-    '#mp-spot{position:absolute!important;display:none;border-radius:12px!important;pointer-events:none!important;opacity:0!important;transition:opacity .24s ease;box-shadow:0 0 0 9999px rgba(6,8,12,.52),0 0 0 2px rgba(255,255,255,.95),0 0 0 5px #3b82f6,0 0 22px 4px rgba(59,130,246,.5)!important;}',
+    '#mp-spot{position:absolute!important;display:none;border-radius:12px!important;pointer-events:none!important;opacity:0!important;transition:opacity .24s ease;box-shadow:0 0 0 2px rgba(255,255,255,.95),0 0 0 5px #3b82f6,0 0 22px 4px rgba(59,130,246,.5)!important;}',
     '#mp-spot.on{opacity:1!important;}',
+    /* 聚光压暗层：用 clip-path(evenodd) 在压暗上镂出洞（引导目标 + 当前高亮框），框内内容保持明亮可见 */
+    '#mp-spotdim{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;display:none;background:rgba(6,8,12,.52)!important;opacity:0!important;transition:opacity .24s ease;pointer-events:none!important;}',
+    '#mp-spotdim.on{opacity:1!important;}',
+    '#mp-busyblk{position:absolute!important;inset:0!important;display:none;pointer-events:auto!important;background:transparent!important;}',
     '.mp-blk{position:absolute!important;display:none;pointer-events:auto!important;background:transparent!important;}',
     '#mp-tipbox{position:absolute!important;display:none;flex-direction:column!important;align-items:center!important;gap:8px!important;pointer-events:none!important;}',
     '#mp-tip{display:none;max-width:380px!important;padding:8px 14px!important;border-radius:10px!important;background:rgba(15,17,23,.93)!important;color:#fff!important;font-size:15px!important;font-weight:600!important;line-height:1.35!important;text-align:center!important;box-shadow:0 6px 22px rgba(0,0,0,.35)!important;white-space:pre-wrap!important;animation:mp-tip-in .3s ease-out;}',
@@ -60,6 +64,8 @@
     root.id = 'maskpilot-ui';
     root.innerHTML = [
       '<div id="mp-dim"></div>',
+      '<div id="mp-busyblk"></div>',
+      '<div id="mp-spotdim"></div>',
       '<div id="mp-spot"></div>',
       '<div class="mp-blk" data-k="t"></div>',
       '<div class="mp-blk" data-k="b"></div>',
@@ -72,9 +78,11 @@
     document.documentElement.appendChild(root);
 
     dimEl = root.querySelector('#mp-dim');
+    busyBlk = root.querySelector('#mp-busyblk');
     pillEl = root.querySelector('#mp-pill');
     pillTxt = root.querySelector('#mp-pill-t');
     spotEl = root.querySelector('#mp-spot');
+    spotDim = root.querySelector('#mp-spotdim');
     tipbox = root.querySelector('#mp-tipbox');
     tipEl = root.querySelector('#mp-tip');
     btnEl = root.querySelector('#mp-btn');
@@ -102,16 +110,75 @@
     btnEl.classList.add('mp-shake');
   }
 
+  /* ── 压暗层的洞 ──
+     #mp-dim（思考遮罩）与 #mp-spotdim（聚光压暗）都用 clip-path(evenodd) 挖洞：
+     除了当前引导目标，还把场景里所有高亮框（MP.Scene.holes()）也挖出来，
+     不然高亮框住的区域被压灰，框里的字看不清。 */
+  function sceneHoles() {
+    try { return (MP.Scene && MP.Scene.holes) ? MP.Scene.holes() : []; } catch (e) { return []; }
+  }
+
+  function setClip(el, holes, vw, vh) {
+    if (!el) return;
+    // 用 path(evenodd, ...) 的多个子路径（每个洞一条 M…H…V…Z）：
+    // polygon() 多环时 Chrome 会把环首尾连起来，留下一条斜线伪影。
+    var subs = [];
+    for (var i = 0; i < holes.length; i++) {
+      var h = holes[i];
+      if (!h) continue;
+      var x1 = Math.max(0, h.x), y1 = Math.max(0, h.y);
+      var x2 = Math.min(vw, h.x + h.w), y2 = Math.min(vh, h.y + h.h);
+      if (x2 - x1 < 1 || y2 - y1 < 1) continue;
+      subs.push('M' + x1 + ' ' + y1 + 'H' + x2 + 'V' + y2 + 'H' + x1 + 'Z');
+    }
+    var s = '';
+    if (subs.length) {
+      s = 'path(evenodd, "M0 0H' + vw + 'V' + vh + 'H0Z ' + subs.join(' ') + '")';
+    }
+    if (el._clip !== s) {
+      el._clip = s;
+      if (s) el.style.setProperty('clip-path', s, 'important');
+      else el.style.removeProperty('clip-path');
+    }
+  }
+
+  function syncClips() {
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var sh = sceneHoles();
+    if (spotDim && spotDim.style.display !== 'none') setClip(spotDim, lastHole ? [lastHole].concat(sh) : sh, vw, vh);
+    if (dimEl && dimEl.classList.contains('on')) setClip(dimEl, sh, vw, vh);
+  }
+
+  // 压暗层挖的洞会随页面滚动 / 标注变化而变：活跃期间每帧同步一次（只在 busy 或 step 时跑）
+  var clipRaf = 0;
+  function startClipLoop() {
+    if (clipRaf) return;
+    var tick = function () {
+      clipRaf = 0;
+      if (!root) return;
+      var busyOn = dimEl.classList.contains('on');
+      var stepOn = spotDim && spotDim.style.display !== 'none';
+      if (!busyOn && !stepOn) return;
+      syncClips();
+      clipRaf = requestAnimationFrame(tick);
+    };
+    clipRaf = requestAnimationFrame(tick);
+  }
+
   /* ── busy 遮罩：AI 思考 / 执行中，禁止页面点击 ──
      不清掉已经画出来的那一步：它留在 dim 上面，Agent 思考时用户还能看到刚才指的地方。 ── */
   function setBusy(on, text) {
     ensure();
     if (on) {
       dimEl.classList.add('on');
+      busyBlk.style.display = 'block';
       pillEl.style.display = 'flex';
       pillTxt.textContent = text || 'AI 正在处理…';
+      syncClips();
+      startClipLoop();
     } else {
       dimEl.classList.remove('on');
+      busyBlk.style.display = 'none';
       pillEl.style.display = 'none';
     }
   }
@@ -136,6 +203,7 @@
     lastHole = null;
     spotEl.classList.remove('on');
     spotEl.style.display = 'none';
+    if (spotDim) { spotDim.classList.remove('on'); spotDim.style.display = 'none'; }
     blks.forEach(function (b) { b.style.display = 'none'; });
     tipbox.style.display = 'none';
     tipEl.style.display = 'none';
@@ -170,9 +238,13 @@
     tipbox.style.display = (st.text || st.button) ? 'flex' : 'none';
     exitEl.style.display = 'inline-flex';
     spotEl.style.display = 'block';
+    spotDim.style.display = 'block';
     blks.forEach(function (b) { b.style.display = 'block'; });
     place(true);
-    requestAnimationFrame(function () { if (stepEl === el) spotEl.classList.add('on'); });
+    requestAnimationFrame(function () {
+      if (stepEl === el) { spotEl.classList.add('on'); spotDim.classList.add('on'); }
+    });
+    startClipLoop();
     startFollow();
   }
 
@@ -203,6 +275,7 @@
         tipbox.style.top = Math.round(top) + 'px';
       }
     }
+    syncClips();
   }
 
   function startFollow() {
@@ -479,7 +552,7 @@
   /* 全部复位：取消 + 去 busy + 清 step */
   function reset() {
     cancel();
-    if (root) { dimEl.classList.remove('on'); pillEl.style.display = 'none'; }
+    if (root) { dimEl.classList.remove('on'); pillEl.style.display = 'none'; if (busyBlk) busyBlk.style.display = 'none'; }
   }
 
   function init() {

@@ -298,6 +298,31 @@
     return els;
   }
 
+  /* 当前 box 标注（高亮框）在视口里的矩形（含 pad）：引导蒙版据此在压暗层上挖洞，
+     让高亮框住的区域保持明亮——不然被聚光 / 思考遮罩压灰，框里的字看不清。 */
+  function boxHoleRects(m) {
+    var els = resolveEls(m);
+    var pad = m.pad == null ? 6 : m.pad;
+    var out = [];
+    for (var i = 0; i < els.length && i < 10; i++) {
+      var r;
+      try { r = MP.Dom.absRect(els[i]); } catch (e) { continue; }
+      if (r.width < 2 || r.height < 2) continue;
+      var x = r.left - pad, y = r.top - pad, w = r.width + pad * 2, h = r.height + pad * 2;
+      if (x + w <= 0 || y + h <= 0 || x >= window.innerWidth || y >= window.innerHeight) continue;
+      out.push({ x: x, y: y, w: w, h: h });
+    }
+    return out;
+  }
+
+  function holes() {
+    var out = [];
+    for (var i = 0; i < marks.length; i++) {
+      if (marks[i].type === 'box') out = out.concat(boxHoleRects(marks[i]));
+    }
+    return out;
+  }
+
   function drawMark(c, m, t) {
     // 每次重绘都先拿缓存的元素引用（文档遍历只在首次/元素脱离文档时做一次）
     var els = resolveEls(m);
@@ -406,6 +431,7 @@
     clear: clear,
     undo: undo,
     list: function () { return marks.slice(); },
+    holes: holes,
     redraw: redraw,
   };
 })();

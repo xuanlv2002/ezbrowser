@@ -20,6 +20,7 @@
 - **说明文档与架构图**：`docs/ARCHITECTURE.md` + 手绘风格 SVG（架构、Agent Loop、guide 生命周期、工具地图）；`dev/` 下提供引导测试页与 mock 侧边栏。
 
 ### 变更与修复
+- 高亮框在聚光压暗 / 思考遮罩下不再发灰：压暗改用 `clip-path: path(evenodd, …)` 镂洞——不仅挖引导目标的洞，也把场景里所有 `highlight` 框（`MP.Scene.holes()`）挖出来，框内保持明亮可见；`#mp-spot` 的 `box-shadow` 压暗拆成独立的 `#mp-spotdim` 压暗层；镂洞位置每帧同步（滚动 / 标注变化自动跟上）。
 - 标注层放到引导蒙版**之上**（canvas z-index 2147483644 → 2147483647）：之前 highlight / label 在蒙版下面，引导聚光的压暗罩盖在它们上面，圈框发灰、文字被压得看不清。canvas 是 `pointer-events:none`，不影响点击。
 - 切 tab 立即停止；引导点击打开新标签页并切过去时不误停（只有这一步确实点过才接管，`onActivated` 延后判定，先登记 `runTabId` 再等加载）。
 - 内容脚本幂等（manifest + `executeScript` 重试不会重置 `mask.js` 状态，修 `highlight` 报 `reading 'style'` null）。
