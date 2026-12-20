@@ -69,7 +69,7 @@ for step in steps:
   runStep:
     selector 找不到 / 不可见 → { ok:false, error }  → break
     无 button → showStep(无按钮)，立即返回 { drawn:true }（不阻塞）
-                · 步骤线中间：停 700ms 再进下一步（下一步 showStep 替换）
+                · 步骤线中间：按文字长度停留阅读时间（max(1600, 600 + 110×字数) ms，可用 step.dwell 覆盖）再进下一步（下一步 showStep 替换）
                 · 最后一步：留在屏幕上，结果标记 stayed:true
     有 button → showStep(有按钮)，等点击：
                 · 点蒙版按钮 → el.click()（共享点击）

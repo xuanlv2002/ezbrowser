@@ -16,14 +16,15 @@
   var STYLE = [
     '#maskpilot-ui{position:fixed!important;inset:0!important;z-index:' + Z + '!important;pointer-events:none!important;overflow:hidden!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif!important;text-align:left!important;}',
     '#maskpilot-ui div,#maskpilot-ui button,#maskpilot-ui span,#maskpilot-ui i{box-sizing:border-box!important;margin:0!important;letter-spacing:normal!important;text-transform:none!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;font-family:inherit!important;}',
-    '#mp-dim{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;background:rgba(6,8,12,.46)!important;opacity:0!important;transition:opacity .16s ease;pointer-events:none!important;}',
+    '#mp-dim{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;background:rgba(6,8,12,.46)!important;opacity:0!important;transition:opacity .24s ease;pointer-events:none!important;}',
     '#mp-dim.on{opacity:1!important;pointer-events:auto!important;}',
-    '#mp-spot{position:absolute!important;display:none;border-radius:12px!important;pointer-events:none!important;opacity:0!important;transition:opacity .16s ease;box-shadow:0 0 0 9999px rgba(6,8,12,.52),0 0 0 2px rgba(255,255,255,.95),0 0 0 5px #3b82f6,0 0 22px 4px rgba(59,130,246,.5)!important;}',
+    '#mp-spot{position:absolute!important;display:none;border-radius:12px!important;pointer-events:none!important;opacity:0!important;transition:opacity .24s ease;box-shadow:0 0 0 9999px rgba(6,8,12,.52),0 0 0 2px rgba(255,255,255,.95),0 0 0 5px #3b82f6,0 0 22px 4px rgba(59,130,246,.5)!important;}',
     '#mp-spot.on{opacity:1!important;}',
     '.mp-blk{position:absolute!important;display:none;pointer-events:auto!important;background:transparent!important;}',
     '#mp-tipbox{position:absolute!important;display:none;flex-direction:column!important;align-items:center!important;gap:8px!important;pointer-events:none!important;}',
-    '#mp-tip{display:none;max-width:380px!important;padding:8px 14px!important;border-radius:10px!important;background:rgba(15,17,23,.93)!important;color:#fff!important;font-size:15px!important;font-weight:600!important;line-height:1.35!important;text-align:center!important;box-shadow:0 6px 22px rgba(0,0,0,.35)!important;white-space:pre-wrap!important;}',
-    '#mp-btn{display:none;pointer-events:auto!important;align-items:center!important;justify-content:center!important;padding:9px 22px!important;border:0!important;border-radius:999px!important;background:#2563eb!important;color:#fff!important;font-size:15px!important;font-weight:700!important;line-height:1.2!important;cursor:pointer!important;box-shadow:0 8px 24px rgba(37,99,235,.45)!important;animation:mp-pop .22s ease-out;}',
+    '#mp-tip{display:none;max-width:380px!important;padding:8px 14px!important;border-radius:10px!important;background:rgba(15,17,23,.93)!important;color:#fff!important;font-size:15px!important;font-weight:600!important;line-height:1.35!important;text-align:center!important;box-shadow:0 6px 22px rgba(0,0,0,.35)!important;white-space:pre-wrap!important;animation:mp-tip-in .3s ease-out;}',
+    '@keyframes mp-tip-in{0%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:translateY(0)}}',
+    '#mp-btn{display:none;pointer-events:auto!important;align-items:center!important;justify-content:center!important;padding:9px 22px!important;border:0!important;border-radius:999px!important;background:#2563eb!important;color:#fff!important;font-size:15px!important;font-weight:700!important;line-height:1.2!important;cursor:pointer!important;box-shadow:0 8px 24px rgba(37,99,235,.45)!important;animation:mp-pop .26s ease-out;animation-delay:.14s;animation-fill-mode:both;}',
     '#mp-btn:hover{background:#1d4ed8!important;}',
     '#mp-btn:active{transform:scale(.96)!important;}',
     '@keyframes mp-pop{0%{transform:scale(.82);opacity:0}100%{transform:scale(1);opacity:1}}',
@@ -279,6 +280,13 @@
     });
   }
 
+  /* 无按钮步骤的停留时长（ms）：按文字长度算阅读时间（下限 1.6s），可用 step.dwell 显式覆盖。 */
+  function readDwell(st) {
+    if (st.dwell != null && isFinite(Number(st.dwell))) return Math.max(0, Number(st.dwell));
+    var len = String(st.text || '').length;
+    return Math.max(1600, Math.round(600 + 110 * len));
+  }
+
   function summarize(results) {
     var lines = [];
     for (var i = 0; i < results.length; i++) {
@@ -315,8 +323,8 @@
       if (!r.clicked && r.ok) r.stayed = isLast;
       results.push(r);
       if (!r.ok) break; // 失败 / 取消：后面的步骤不再执行
-      // 步骤线中间的无按钮步骤：短暂停留让用户看清，再进入下一步（下一步的 showStep 会替换它）
-      if (!st.button && !isLast) await wait(st.dwell == null ? 700 : Math.max(0, Number(st.dwell) || 0));
+      // 步骤线中间的无按钮步骤：按文字长度停留一段阅读时间，再进入下一步（下一步的 showStep 会替换它）
+      if (!st.button && !isLast) await wait(readDwell(st));
     }
     return { ok: true, steps: results, message: '已执行 ' + results.length + '/' + steps.length + ' 步：\n' + summarize(results) };
   }
