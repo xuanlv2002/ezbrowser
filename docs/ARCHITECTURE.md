@@ -81,20 +81,22 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 
 ![guide 步骤线生命周期](assets/guide-lifecycle.svg)
 
-`guide({ steps: [{ selector, text?, button?, input?, dwell? }] })` —— 一次调用传 1~8 步（系统提示建议 1~4 步），执行期间不再请求模型。
+`guide({ steps: [{ selector, text?, button?, input?, manual?, dwell? }] })` —— 一次调用传 1~8 步（系统提示建议 1~4 步），执行期间不再请求模型。
 
 | 阶段 | 行为 |
 | --- | --- |
 | 定位 | `queryOne(selector)`；找不到 / 尺寸为 0 → 该步 `{ ok:false, error }` 并 **break** |
 | 进视口 | 不在视口里 → `scrollIntoView({ block:'center', behavior:'instant' })` + 等 3 帧 |
 | `input:true`（输入型） | 聚光照亮并 `el.focus()` 输入框，阻塞等用户填写后点蒙版按钮确认（默认文案「填好了，继续」，可用 `button` 自定义）→ resolve `{ ok, input:true, value, filled, url, title, ms }`（`value` 读 `el.value` / 可编辑区的 `innerText`）；不点击目标元素 |
+| `manual:true`（手动型，上传/选文件等） | **不代点**（代点 file input 会弹系统文件选择框）；聚光照亮目标，MutationObserver 记录期间页面变化；用户自己操作后点蒙版按钮确认（默认「我已完成，继续」）→ resolve `{ ok, manual:true, done:true, changed, url, title, ms }`。目标是 `input[type=file]` / 包着 file input 的 label / `for` 指向 file input 的 label 时**自动按 manual 处理**（即使模型错给了 button） |
 | 无 button | `showStep(el, { text })` 后 **立即返回** `{ drawn:true, stayed:isLast }`：步骤线中间停 `max(1600, 600 + 110×字数)` ms（`step.dwell` 可覆盖）自动进下一步；最后一步留在屏幕上 |
 | 有 button | `showStep(el, { text, button }, trigger)` 后阻塞等用户：点蒙版按钮 → `el.click()`；或直接点洞里的真实元素 → 两者都进入「观察」 |
 | 观察 | `MutationObserver`（忽略自己 UI 的变动，变化后静默 260ms 才算稳定）+ URL 轮询 80ms + 硬超时 1800ms + `visibilitychange`（页面变后台→提前结束）→ resolve `{ ok, clicked:true, via, changed, urlChanged, hidden?, url, title, ms }`；`hidden:true` 时 guide 步骤线 break |
+| 退出引导 | 每个 showStep 时右上角显示 `#mp-exit` 「退出引导」按钮：点击 → 取消当前步骤（结果 `{ ok:false, cancelled:true, exited:true, error:'用户退出引导' }`，步骤线 break）+ `runtime.sendMessage({type:'mp:exit-guide'})` → sidepanel `stopTurn('用户退出引导')`（对话记录插入 user 角色的 `<end_reason>` 块，停止原因「用户退出引导」） |
 | 汇总 | 全部步骤结果按步骤序组成 `steps[]`，`message` 是每步一行的人读摘要；任一步失败/取消即 break |
 
 - **同一时刻屏上只有一步**：`showStep` 开头 `clearStep`，是替换而不是叠加。
-- **蒙版 DOM**（`src/content/overlay.js`）：`#maskpilot-ui`（全屏、`pointer-events:none`）里：`#mp-dim`、`#mp-spot`（`box-shadow: 0 0 0 9999px rgba(6,8,12,.52)` 挖洞）、四个 `.mp-blk` blocker（洞外拦截点击/滚轮，点空白 → 按钮抖一下 `mp-shake`）、`#mp-tipbox`（文字 + 按钮，自动避让视口边缘）、`#mp-pill`（busy 胶囊）。
+- **蒙版 DOM**（`src/content/overlay.js`）：`#maskpilot-ui`（全屏、`pointer-events:none`）里：`#mp-dim`、`#mp-spot`（`box-shadow: 0 0 0 9999px rgba(6,8,12,.52)` 挖洞）、四个 `.mp-blk` blocker（洞外拦截点击/滚轮，点空白 → 按钮抖一下 `mp-shake`）、`#mp-tipbox`（文字 + 按钮，自动避让视口边缘）、`#mp-pill`（busy 胶囊）、`#mp-exit`（右上角「退出引导」按钮）。
 - 目标元素位置用 `requestAnimationFrame` 逐帧跟随（滚动、重排、侧边栏挤压）。
 - 生命周期 = 一次 run：`mp:clear` 在 `runTurn` 的 `finally` / `stopTurn` / 新对话时发。
 
@@ -108,7 +110,7 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 
 | 工具 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
-| `guide` | `steps[]`：`selector`、`text?`、`button?`、`input?`、`dwell?` | `{ ok, steps[], message }` | 主力：步骤线引导（见上）；`input:true` 的步骤阻塞等用户填写并回传 `value` |
+| `guide` | `steps[]`：`selector`、`text?`、`button?`、`input?`、`manual?`、`dwell?` | `{ ok, steps[], message }` | 主力：步骤线引导（见上）；`input:true` 的步骤阻塞等用户填写并回传 `value`；`manual:true` 的步骤不代点、等用户自己操作后确认 |
 | `highlight` | `selector`、`color?`、`anim?`、`fill?`、`pad?` | `{ ok, drew:true, message }` | 圆角框圈出匹配元素（最多 10 个），自动滚到可见处 |
 | `arrow` | `from`、`to`、`color?`、`anim?` | `{ ok, drew:true, message }` | 从 from 元素边缘指向 to 元素边缘 |
 | `label` | `selector`、`text`、`side?`、`color?`、`size?`、`anim?` | `{ ok, drew:true, message }` | 元素旁写短字（≤16 字），自动避让视口边缘 |

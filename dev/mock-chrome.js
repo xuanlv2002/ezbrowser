@@ -78,6 +78,8 @@
           M.activeId = nt2.id;
           M.fire('activated', { tabId: nt2.id, windowId: 1 });
           setTimeout(function () { cb(guideResult(tabId, { clicked: true, hidden: true, via: 'button' })); }, 80);
+        } else if (sc.mode === 'hang') {
+          // guide 一直等用户操作，不返回（用来测 mp:exit-guide / 用户主动停止）
         } else if (sc.mode === 'blockingSwitch') {
           // 阻塞中的步骤（比如 input 步骤）不会感知 visibilitychange：只能靠 onActivated 发现用户切到了 tab 3
           setTimeout(function () { M.activate(3); }, 50);
@@ -98,13 +100,16 @@
     }, 10);
   };
 
+  var runtimeListeners = [];
   window.chrome = {
     runtime: {
       lastError: null,
-      onMessage: { addListener: function () {} },
+      onMessage: { addListener: function (f) { runtimeListeners.push(f); } },
       sendMessage: function (msg, cb) {
-        if (msg && msg.type === 'mp:capture') cb({ ok: true, dataUrl: PNG });
-        else cb({ ok: true });
+        if (msg && msg.type === 'mp:capture') return cb({ ok: true, dataUrl: PNG });
+        // 模拟 content script 发来的消息（如 mp:exit-guide）：分发给扩展页里注册的 onMessage 监听器，sender.tab 为当前 tab
+        runtimeListeners.forEach(function (f) { try { f(msg, { tab: M.tabs[M.activeId] }); } catch (e) { console.error(e); } });
+        if (cb) cb({ ok: true });
       },
     },
     storage: {

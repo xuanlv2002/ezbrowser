@@ -9,7 +9,7 @@
   if (MP.Overlay) return;
   var Z = 2147483646;
 
-  var root = null, dimEl, pillEl, pillTxt, spotEl, tipbox, tipEl, btnEl, blks = [];
+  var root = null, dimEl, pillEl, pillTxt, spotEl, tipbox, tipEl, btnEl, exitEl, blks = [];
   var folRaf = 0, stepEl = null, lastHole = null;
   var cancelFn = null; // 当前等待用户点击的步骤的取消函数
 
@@ -33,6 +33,9 @@
     '#mp-pill{position:absolute!important;left:50%!important;top:14px!important;transform:translateX(-50%)!important;display:none;align-items:center!important;gap:8px!important;padding:8px 14px!important;border-radius:999px!important;background:rgba(20,22,28,.92)!important;color:#fff!important;font-size:13px!important;line-height:1!important;white-space:nowrap!important;box-shadow:0 6px 20px rgba(0,0,0,.32)!important;}',
     '#mp-pill i{display:inline-block!important;width:9px!important;height:9px!important;border-radius:50%!important;background:#3b82f6!important;animation:mp-ping 1.2s ease-out infinite;}',
     '@keyframes mp-ping{0%{box-shadow:0 0 0 0 rgba(59,130,246,.7)}100%{box-shadow:0 0 0 8px rgba(59,130,246,0)}}',
+    '#mp-exit{position:absolute!important;right:14px!important;top:14px!important;display:none;align-items:center!important;gap:5px!important;padding:7px 13px!important;border:1px solid rgba(255,255,255,.22)!important;border-radius:999px!important;background:rgba(20,22,28,.88)!important;color:#fff!important;font-size:12.5px!important;font-weight:600!important;line-height:1.1!important;cursor:pointer!important;pointer-events:auto!important;box-shadow:0 4px 14px rgba(0,0,0,.3)!important;}',
+    '#mp-exit:hover{background:rgba(34,38,48,.96)!important;}',
+    '#mp-exit:active{transform:scale(.96)!important;}',
   ].join('\n');
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -64,6 +67,7 @@
       '<div class="mp-blk" data-k="r"></div>',
       '<div id="mp-tipbox"><div id="mp-tip"></div><button id="mp-btn" type="button"></button></div>',
       '<div id="mp-pill"><i></i><span id="mp-pill-t"></span></div>',
+      '<button id="mp-exit" type="button">退出引导</button>',
     ].join('');
     document.documentElement.appendChild(root);
 
@@ -74,7 +78,13 @@
     tipbox = root.querySelector('#mp-tipbox');
     tipEl = root.querySelector('#mp-tip');
     btnEl = root.querySelector('#mp-btn');
+    exitEl = root.querySelector('#mp-exit');
     blks = Array.prototype.slice.call(root.querySelectorAll('.mp-blk'));
+
+    exitEl.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      requestExit();
+    });
 
     blks.forEach(function (b) {
       // 遮罩区域：拦截点击 / 滚轮，并摇晃按钮提示「点这里」
@@ -106,6 +116,18 @@
     }
   }
 
+  /* 退出引导：取消当前步骤的等待 + 通知侧边栏停止本轮对话（<end_reason> 写「用户退出引导」） */
+  function requestExit() {
+    var f = cancelFn;
+    cancelFn = null;
+    if (f) { try { f('用户退出引导'); } catch (e) {} } else clearStep();
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ type: 'mp:exit-guide' }, function () { void chrome.runtime.lastError; });
+      }
+    } catch (e) {}
+  }
+
   /* ── step 聚光层 ── */
   function clearStep() {
     if (!root) return;
@@ -118,6 +140,7 @@
     tipbox.style.display = 'none';
     tipEl.style.display = 'none';
     btnEl.style.display = 'none';
+    if (exitEl) exitEl.style.display = 'none';
     tipEl.textContent = '';
     btnEl.textContent = '';
     btnEl.onclick = null;
@@ -145,6 +168,7 @@
       btnEl.onclick = function (e) { e.preventDefault(); e.stopPropagation(); if (onBtnClick) onBtnClick(); };
     }
     tipbox.style.display = (st.text || st.button) ? 'flex' : 'none';
+    exitEl.style.display = 'inline-flex';
     spotEl.style.display = 'block';
     blks.forEach(function (b) { b.style.display = 'block'; });
     place(true);
@@ -196,6 +220,23 @@
     if (folRaf) { try { cancelAnimationFrame(folRaf); } catch (e) {} folRaf = 0; }
   }
 
+  /* 目标是不是「选文件」类元素：file input / 包含 file input 的 label / for 指向 file input 的 label。
+     这类元素不能由脚本代点：一点就弹出系统文件选择框（模态、脚本拿不到结果、页面也不会有变化）。 */
+  function isUploadElement(el) {
+    try {
+      if (!el) return false;
+      if (el.tagName === 'INPUT' && String(el.type).toLowerCase() === 'file') return true;
+      if (el.querySelector && el.querySelector('input[type="file"]')) return true;
+      var lb = el.closest && el.closest('label');
+      if (lb && lb.control && lb.control.tagName === 'INPUT' && String(lb.control.type).toLowerCase() === 'file') return true;
+      if (el.htmlFor) {
+        var c = document.getElementById(el.htmlFor);
+        if (c && c.tagName === 'INPUT' && String(c.type).toLowerCase() === 'file') return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   /* ── 单个步骤：画出来 → 有按钮则等点击并观察结果 ── */
   async function runStep(st) {
     st = st || {};
@@ -212,7 +253,45 @@
     }
     if (r.width < 1 || r.height < 1) return { ok: false, error: '元素不可见：' + sel };
 
-    // 无按钮、也不是输入型：纯粹展示这一步，画完立刻返回——它留在屏幕上直到下一步绘制替换它，
+    // 手动步骤（st.manual 或目标是选文件类元素）：不代点，用户自己在聚光里操作（比如点上传按钮、选文件），
+    // 做完点蒙版按钮确认；等待期间记录页面有没有变化，确认后一并返回。
+    if (st.manual || isUploadElement(el)) {
+      return await new Promise(function (resolve) {
+        var finished = false, started = Date.now(), mutated = false, mo = null;
+        var btnText = st.button || '我已完成，继续';
+
+        function end(res) {
+          if (finished) return;
+          finished = true;
+          cancelFn = null;
+          if (mo) { try { mo.disconnect(); } catch (e) {} }
+          clearStep();
+          resolve(res);
+        }
+        function confirm() {
+          end({
+            ok: true, manual: true, done: true, changed: mutated,
+            url: location.href, title: document.title, ms: Date.now() - started,
+          });
+        }
+
+        try {
+          mo = new MutationObserver(function (ms) {
+            for (var i = 0; i < ms.length; i++) {
+              var t = ms[i].target;
+              if (root && t && (t === root || root.contains(t))) continue;
+              mutated = true; break;
+            }
+          });
+          mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+        } catch (e) { mo = null; }
+
+        showStep(el, { text: st.text, button: btnText }, confirm);
+        cancelFn = function (reason) { end({ ok: false, cancelled: true, exited: !!reason, error: reason || '已取消' }); };
+      });
+    }
+
+    // 无按钮、也不是输入型/手动型：纯粹展示这一步，画完立刻返回——它留在屏幕上直到下一步绘制替换它，
     // 或本次 run 结束（sidepanel 在 run 结束时发 mp:clear）统一清掉。
     if (!st.button && !st.input) {
       showStep(el, { text: st.text });
@@ -253,7 +332,7 @@
         showStep(el, { text: st.text, button: btnText }, confirm);
         // 焦点直接给到输入框：用户不用先点一下就能打字
         try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) {} }
-        cancelFn = function () { end({ ok: false, cancelled: true, error: '已取消' }); };
+        cancelFn = function (reason) { end({ ok: false, cancelled: true, exited: !!reason, error: reason || '已取消' }); };
       });
     }
 
@@ -322,7 +401,7 @@
       showStep(el, { text: st.text, button: st.button }, trigger);
       document.addEventListener('click', onDocClick, true);
       document.addEventListener('visibilitychange', onVis);
-      cancelFn = function () { end({ ok: false, cancelled: true, error: '已取消' }); };
+      cancelFn = function (reason) { end({ ok: false, cancelled: true, exited: !!reason, error: reason || '已取消' }); };
     });
   }
 
@@ -340,6 +419,10 @@
       if (!r.ok) { lines.push((i + 1) + '. ✗ ' + (r.error || '失败') + (r.selector ? '（' + r.selector + '）' : '')); continue; }
       if (r.input) {
         lines.push((i + 1) + '. 用户已填写（' + r.selector + '）' + (r.filled ? '：' + JSON.stringify(r.value) : '：留空未填'));
+        continue;
+      }
+      if (r.manual) {
+        lines.push((i + 1) + '. 用户自己完成了这一步（' + r.selector + '），' + (r.changed ? '页面有变化' : '页面没看到变化') + '；URL ' + r.url + '；标题 ' + r.title);
         continue;
       }
       if (r.clicked) {
@@ -375,10 +458,10 @@
       var isLast = i === steps.length - 1;
       if (r.drawn && isLast) r.stayed = true;
       results.push(r);
-      if (!r.ok) break; // 失败 / 取消：后面的步骤不再执行
+      if (!r.ok) break; // 失败 / 取消 / 用户退出引导：后面的步骤不再执行
       if (r.hidden) break; // 点击后页面切到后台（打开了新标签页）：这条步骤线到此为止
-      // 步骤线中间的无按钮/非输入步骤：按文字长度停留一段阅读时间，再进入下一步（下一步的 showStep 会替换它）
-      if (!st.button && !st.input && !isLast) await wait(readDwell(st));
+      // 步骤线中间的无按钮/非输入/非手动步骤：按文字长度停留一段阅读时间，再进入下一步（下一步的 showStep 会替换它）
+      if (!st.button && !st.input && !st.manual && !isLast) await wait(readDwell(st));
     }
     return { ok: true, steps: results, message: '已执行 ' + results.length + '/' + steps.length + ' 步：\n' + summarize(results) };
   }

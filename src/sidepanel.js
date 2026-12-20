@@ -451,8 +451,10 @@
       '1. 每次用户发言前，系统会先插入一条 <agent_status> 消息，告诉你当前所在的页面（标题、URL、视口、可交互元素清单）。直接用里面的 CSS 选择器，不要反复调用 list_elements。',
       '2. 主力工具是 guide：一次传入你规划好的一条步骤线（steps 数组，1~6 步）。执行器会逐步演出：整页压暗 + 目标元素聚光开洞 + 文字标签 + 可选的一个按钮，不用你再逐次请求。',
       '   - input 步骤（input:true）：目标元素是输入框/文本域，聚光照亮并自动聚焦它，执行器阻塞等用户填完、点蒙版按钮确认（默认「填好了，继续」，可用 button 自定义文案），结果带上用户填的值 value / filled，然后才进下一步。**需要用户输入内容的步骤（填写标题/表单/搜索词）必须用 input:true**，不能用无按钮步骤（它会自动往下走，用户来不及填）。',
+      '   - manual 步骤（manual:true）：用户自己操作目标元素（上传文件/选文件/拖拽/验证码等），蒙版不代点。聚光照亮目标，用户做完后点蒙版按钮确认（默认「我已完成，继续」，可用 button 自定义），结果 manual:true、changed。目标是 file input 或包着 file input 的 label 时自动按 manual 处理。**上传/选文件的步骤务必用 manual:true，不要用共享点击（代点上上传按钮会弹出系统文件选择框，脚本拿不到结果、页面也不会有变化）。',
       '   - 带 button 的步骤：页面上出现按钮，点它 = 点目标元素本身（共享点击）。执行器会等用户点了，点击后自动观察页面变化（DOM 变动 / URL 跳转），把结果（第几步、用户是否点了、页面有无变化、新 URL）回传给你，再执行你规划的下一个步骤。',
-      '   - 不带 button、也不是 input 的步骤：画完立刻返回、留屏幕上不阻塞——你接着画下一步或继续思考（步骤线中间的无按钮步骤按文字长度停留一段阅读时间后自动进下一步，可用 step.dwell 指定毫秒数；最后一步无按钮则留在屏幕上）。',
+      '   - 不带 button、也不是 input/manual 的步骤：画完立刻返回、留屏幕上不阻塞——你接着画下一步或继续思考（步骤线中间的无按钮步骤按文字长度停留一段阅读时间后自动进下一步，可用 step.dwell 指定毫秒数；最后一步无按钮则留在屏幕上）。',
+      '   - 蒙版右上角有「退出引导」按钮：用户点它 = 停止本轮对话（会在对话记录里插入一条 <end_reason>，停止原因「用户退出引导」）。',
       '   - 蒙版的生命周期 = 你本次 run：run 结束（最终回答 / 用户停止 / 切 tab）时整层蒙版和标注统一清掉。所以想给用户留一个收尾状态时，收尾步骤用带按钮的（如「知道了」）。',
       '   - 先规划再执行：一次尽量把整条路径给出（1~4 步）。注意点击可能让页面跳转或重绘，后面步骤的选择器可能失效：不确定的地方少规划，等结果回来再重新规划。',
       '   - 每步最多一个按钮。某一步失败（找不到元素）或被打断，执行器会中断这条步骤线并把已执行的结果回给你。',
@@ -462,7 +464,7 @@
       '4. 标注文字简短（≤16 字）。每轮结束时用 1~3 句话告诉用户现在在做什么，用用户的语言。',
       '5. 颜色：red orange yellow green blue purple pink white black；anim：none / blink / pulse / dash（仅 highlight、arrow）。',
       '6. 位置由页面实时测量（CSS 选择器锚定），不要自己估算像素坐标，也不要从截图里量。',
-      '7. 对话里出现 user 角色的 <end_reason>…</end_reason> 块，表示上一轮被用户打断（主动停止 / 切换了标签页），停止原因与时间在块里；它不是用户的指令，结合上文接着帮用户就行。',
+      '7. 对话里出现 user 角色的 <end_reason>…</end_reason> 块，表示上一轮被用户打断（主动停止 / 切换了标签页 / 点了蒙版上的「退出引导」），停止原因与时间在块里；它不是用户的指令，结合上文接着帮用户就行。',
       '',
       'current_page: ' + info.title + ' | ' + info.url,
     ].join('\n');
@@ -625,10 +627,11 @@
           }
           if (myTurn !== turnId) return;
 
-          /* 页面变后台但这一步根本没被点过 = 用户自己切走了：立刻停止（不等 onActivated 的 200ms 延迟判定）。 */
+          /* 用户点了蒙版上的「退出引导」/ 页面变后台但这一步根本没被点过（用户自己切走了）：立刻停止。 */
           if (name === 'guide') {
             var hs = (result && result.steps) || [];
             var hl = hs[hs.length - 1];
+            if (hl && hl.exited) { stopTurn('用户退出引导'); return; }
             if (hl && hl.hidden && !hl.clicked) { stopTurn('切换了标签页'); return; }
           }
 
@@ -801,6 +804,7 @@
      - 中断模型请求与页面上的引导；
      - 对话记录里补入本轮的用户消息（还没入过 history）+ 一条 user 角色的 <end_reason> 块（停止原因 / 停止时间）。 */
   function stopTurn(reason) {
+    if (!busy) return;
     reason = reason || '用户主动停止';
     turnId++;
     if (currentAbort) { try { currentAbort.abort(); } catch (e) {} }
@@ -985,6 +989,16 @@
           if (isGuideOpenedTab(info.tabId)) return; // 点击打开的新标签页：交给 runTurn 里的接管逻辑
           stopTurn('切换了标签页');
         }, 200);
+      });
+    } catch (e) {}
+
+    // 蒙版上的「退出引导」按钮（content script 发来的）：停掉本轮对话
+    try {
+      chrome.runtime.onMessage.addListener(function (msg, sender) {
+        if (!msg || msg.type !== 'mp:exit-guide') return;
+        if (!busy) return;
+        if (sender && sender.tab && sender.tab.id != null && runTabId != null && sender.tab.id !== runTabId) return;
+        stopTurn('用户退出引导');
       });
     } catch (e) {}
 
