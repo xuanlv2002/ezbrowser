@@ -25,11 +25,11 @@
   <div id="result">登录成功！欢迎回来</div>
   <div id="note">点击「登 录」300ms 后出现成功提示（用来测试 guide 的共享点击 + 页面变化观察）。</div>
 
-  <script src="../shared/tools-schema.js"></script>
-  <script src="../content/dom.js"></script>
-  <script src="../content/mask.js"></script>
-  <script src="../content/overlay.js"></script>
-  <script src="../content/tools.js"></script>
+  <script src="../src/shared/tools-schema.js"></script>
+  <script src="../src/content/dom.js"></script>
+  <script src="../src/content/mask.js"></script>
+  <script src="../src/content/overlay.js"></script>
+  <script src="../src/content/tools.js"></script>
   <script>
     document.getElementById('login').addEventListener('click', function () {
       setTimeout(function () { document.getElementById('result').style.display = 'block'; }, 300);

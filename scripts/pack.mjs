@@ -10,8 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'))
 
 /* 扩展包只带运行需要的文件（dev/、scripts/、docs/ 不进包） */
-const INCLUDE_FILES = ['manifest.json', 'background.js', 'sidepanel.html', 'sidepanel.js', 'LICENSE', 'README.md']
-const INCLUDE_DIRS = ['icons', 'shared', 'content']
+const INCLUDE_FILES = ['manifest.json', 'LICENSE', 'README.md']
+const INCLUDE_DIRS = ['assets', 'src']
 
 const files = []
 for (const f of INCLUDE_FILES) files.push(f)

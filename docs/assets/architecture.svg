@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 720" width="1240" height="720" font-family="'Segoe Print','Segoe Script','Comic Sans MS','KaiTi','Microsoft YaHei',sans-serif">
+  <defs>
+    <!-- 手绘抖动：给形状加一点不规则 -->
+    <filter id="sketch" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="sketch2" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="2" seed="19" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <marker id="ah" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M1 1 L11 6 L1 11" fill="none" stroke="#2b2b2b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1240" height="720" fill="#fdfcf8"/>
+
+  <!-- 标题 -->
+  <text x="54" y="54" font-size="30" font-weight="700" fill="#232323">ezbrowser 架构</text>
+  <text x="290" y="54" font-size="16" fill="#7a7a7a">Chrome MV3 扩展 · 纯前端 · 三个运行环境</text>
+
+  <!-- ============ sidepanel ============ -->
+  <g filter="url(#sketch)">
+    <rect x="60" y="96" width="410" height="372" rx="22" fill="#dbeafe" stroke="#2b2b2b" stroke-width="3"/>
+    <line x1="88" y1="152" x2="442" y2="152" stroke="#2b2b2b" stroke-width="2" stroke-dasharray="2 8" stroke-linecap="round"/>
+  </g>
+  <text x="92" y="136" font-size="25" font-weight="700" fill="#1e3a8a">sidepanel（侧边栏 Agent）</text>
+  <text x="92" y="196" font-size="20" fill="#1f2937">· runTurn —— agent 循环</text>
+  <text x="92" y="232" font-size="20" fill="#1f2937">· 模型请求（流式 SSE）</text>
+  <text x="92" y="268" font-size="20" fill="#1f2937">· 对话历史 + 上下文用量</text>
+  <text x="92" y="304" font-size="20" fill="#1f2937">· 设置 / 模型 / API Key</text>
+  <text x="92" y="358" font-size="16" fill="#475569">每个 tab 一个独立的侧边栏实例</text>
+  <text x="92" y="386" font-size="16" fill="#475569">切走 tab → 自动停止本页 Agent</text>
+  <g filter="url(#sketch2)">
+    <rect x="300" y="400" width="140" height="44" rx="14" fill="#ffffff" stroke="#2b2b2b" stroke-width="2.2"/>
+  </g>
+  <text x="326" y="429" font-size="17" fill="#1f2937">runTurn 循环</text>
+
+  <!-- ============ content script ============ -->
+  <g filter="url(#sketch)">
+    <rect x="770" y="96" width="410" height="372" rx="22" fill="#ffedd5" stroke="#2b2b2b" stroke-width="3"/>
+    <line x1="798" y1="152" x2="1152" y2="152" stroke="#2b2b2b" stroke-width="2" stroke-dasharray="2 8" stroke-linecap="round"/>
+  </g>
+  <text x="802" y="136" font-size="25" font-weight="700" fill="#9a3412">content script（页面内）</text>
+  <text x="802" y="196" font-size="20" fill="#1f2937">· dom —— 深查询 / 选择器</text>
+  <text x="802" y="234" font-size="20" fill="#1f2937">· mask —— 标注层（canvas）</text>
+  <text x="802" y="272" font-size="20" fill="#1f2937">· overlay —— 引导蒙版</text>
+  <text x="828" y="300" font-size="16" fill="#475569">聚光挖洞 · 共享点击按钮</text>
+  <text x="802" y="342" font-size="20" fill="#1f2937">· tools —— 工具执行器</text>
+  <text x="802" y="380" font-size="20" fill="#1f2937">· main —— 消息路由</text>
+  <text x="802" y="424" font-size="16" fill="#475569">按 tab 注入，每页一份</text>
+
+  <!-- ============ background ============ -->
+  <g filter="url(#sketch)">
+    <rect x="415" y="530" width="410" height="150" rx="22" fill="#dcfce7" stroke="#2b2b2b" stroke-width="3"/>
+    <line x1="443" y1="586" x2="797" y2="586" stroke="#2b2b2b" stroke-width="2" stroke-dasharray="2 8" stroke-linecap="round"/>
+  </g>
+  <text x="447" y="570" font-size="25" font-weight="700" fill="#166534">background（service worker）</text>
+  <text x="447" y="626" font-size="20" fill="#1f2937">· 按 tab 绑定 sidePanel</text>
+  <text x="447" y="662" font-size="20" fill="#1f2937">· 截图 captureVisibleTab</text>
+
+  <!-- ============ 连线：sidepanel ↔ content ============ -->
+  <g filter="url(#sketch2)" fill="none" stroke="#2b2b2b" stroke-width="2.8" stroke-linecap="round">
+    <path d="M476 210 C 540 190, 680 186, 764 202" marker-end="url(#ah)"/>
+    <path d="M764 258 C 680 276, 540 280, 476 262" marker-end="url(#ah)"/>
+  </g>
+  <text x="476" y="160" font-size="15" fill="#334155">chrome.tabs.sendMessage</text>
+  <text x="496" y="180" font-size="13" fill="#64748b">mp:info · mp:run · mp:clear</text>
+  <text x="596" y="316" font-size="15" fill="#334155">工具结果 / 页面状态</text>
+
+  <!-- ============ 连线：sidepanel → background ============ -->
+  <g filter="url(#sketch2)" fill="none" stroke="#2b2b2b" stroke-width="2.8" stroke-linecap="round">
+    <path d="M265 472 C 280 510, 360 520, 430 540" marker-end="url(#ah)"/>
+  </g>
+  <text x="58" y="530" font-size="16" fill="#334155">chrome.runtime</text>
+  <text x="58" y="552" font-size="17" fill="#334155">.sendMessage</text>
+  <text x="58" y="576" font-size="14" fill="#64748b">mp:capture →</text>
+  <text x="58" y="596" font-size="14" fill="#64748b">截当前可见 tab</text>
+
+  <!-- ============ 连线：background → content ============ -->
+  <g filter="url(#sketch2)" fill="none" stroke="#2b2b2b" stroke-width="2.8" stroke-linecap="round">
+    <path d="M830 590 C 900 580, 930 500, 930 472" marker-end="url(#ah)"/>
+  </g>
+  <text x="900" y="600" font-size="16" fill="#334155">captureVisibleTab</text>
+  <text x="900" y="622" font-size="14" fill="#64748b">截图回传（含蒙版）</text>
+
+  <!-- 底部说明 -->
+  <text x="60" y="700" font-size="13" fill="#94a3b8">模型请求在 sidepanel 里直接 fetch（host_permissions）；content script 在页面里画蒙版、执行点击；background 只做绑 tab 和截图。</text>
+</svg>

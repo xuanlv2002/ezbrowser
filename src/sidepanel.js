@@ -252,7 +252,7 @@
     });
   }
 
-  var CONTENT_FILES = ['shared/tools-schema.js', 'content/dom.js', 'content/mask.js', 'content/overlay.js', 'content/tools.js', 'content/main.js'];
+  var CONTENT_FILES = ['src/shared/tools-schema.js', 'src/content/dom.js', 'src/content/mask.js', 'src/content/overlay.js', 'src/content/tools.js', 'src/content/main.js'];
 
   function injectContent(tabId) {
     return chrome.scripting.executeScript({ target: { tabId: tabId }, files: CONTENT_FILES });

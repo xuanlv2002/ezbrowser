@@ -70,21 +70,33 @@ npm run pack    # 生成 dist/ezbrowser-v<version>.zip（可直接解压加载 /
 
 ```
 manifest.json            MV3 清单（permissions: storage, sidePanel, scripting；host_permissions: <all_urls>）
-background.js            service worker：captureVisibleTab 截图 + 按 tab 绑定侧边栏 + 图标打开
-sidepanel.html/.js       原生侧边栏 UI + agent 循环 + 流式模型请求
-shared/tools-schema.js   AI 工具 schema（sidepanel 与 content script 共用）
-content/dom.js           深查询（穿透 shadow DOM / 同源 iframe）、元素矩形、选择器生成
-content/mask.js          标注渲染层（canvas，文档坐标、绘制、动效循环）
-content/overlay.js       引导蒙版层（busy 遮罩 / 聚光挖洞 / 标签 / 共享点击按钮 / 变化观察）
-content/tools.js         工具执行器（guide / 选择器锚定、坐标实时测量、元素索引）
-content/main.js          内容脚本入口：初始化蒙版与引导层、响应侧边栏消息
-icons/                   图标
+package.json             仅用于 npm run check / pack（扩展本身零依赖）
+
+src/                     扩展源码（全部运行时代码）
+  background.js          service worker：按 tab 绑定侧边栏 + captureVisibleTab 截图
+  sidepanel.html/.js     原生侧边栏 UI + agent 循环 + 流式模型请求
+  shared/tools-schema.js AI 工具 schema（sidepanel 与 content script 共用）
+  content/
+    dom.js              深查询（穿透 shadow DOM / 同源 iframe）、元素矩形、选择器生成
+    mask.js             标注渲染层（canvas，文档坐标、绘制、动效循环）
+    overlay.js          引导蒙版层（busy 遮罩 / 聚光挖洞 / 标签 / 共享点击按钮 / 变化观察）
+    tools.js            工具执行器（guide / 选择器锚定、坐标实时测量、元素索引）
+    main.js             内容脚本入口：初始化蒙版与引导层、响应侧边栏消息
+
+assets/                  图标
+
 dev/harness.html         本地测试页（模拟登录表单，可脚本调用 runGuide 验证引导流程）
-scripts/check.mjs        语法检查 + manifest 校验
-scripts/pack.mjs         零依赖打包 zip
-docs/ARCHITECTURE.md     架构说明（消息协议、agent 循环、guide 生命周期）
-CHANGELOG.md             版本记录
+docs/
+  ARCHITECTURE.md        架构说明（消息协议、agent 循环、guide 生命周期）
+  assets/architecture.svg 手绘风格架构图
+scripts/
+  check.mjs              语法检查 + manifest 校验
+  pack.mjs               零依赖打包 zip → dist/
+dist/                    打包产物（不入库）
 .github/workflows/ci.yml CI：check + pack
+CHANGELOG.md             版本记录
+LICENSE / README.md
+.editorconfig / .gitattributes / .gitignore
 ```
 
 ## 开发提示

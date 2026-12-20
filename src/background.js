@@ -5,7 +5,7 @@ chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(functi
 function enablePanel(tabId) {
   if (tabId == null) return;
   try {
-    chrome.sidePanel.setOptions({ tabId: tabId, path: 'sidepanel.html', enabled: true }).catch(function () {});
+    chrome.sidePanel.setOptions({ tabId: tabId, path: 'src/sidepanel.html', enabled: true }).catch(function () {});
   } catch (e) {}
 }
 

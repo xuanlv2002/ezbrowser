@@ -2,30 +2,17 @@
 
 ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求由侧边栏页面直接 `fetch`（扩展页有 `host_permissions`），页面操作在 content script 里完成，截图由 background 调 `chrome.tabs.captureVisibleTab`。
 
-## 三个运行环境
+![ezbrowser 架构](assets/architecture.svg)
 
-```
-┌─────────────────────────┐   chrome.runtime / tabs.sendMessage   ┌──────────────────────────┐
-│ sidepanel.html + .js    │ ───────────────────────────────────▶ │ content script (每个页面)  │
-│  agent 循环 / 模型请求   │ ◀─────────────────────────────────── │ dom / mask / overlay /    │
-│  会话历史 / 设置         │                                      │ tools / main              │
-└───────────┬─────────────┘                                      └──────────────────────────┘
-            │ chrome.runtime.sendMessage
-            ▼
-┌─────────────────────────┐
-│ background.js           │  按 tab 绑定 sidePanel；mp:capture → captureVisibleTab
-└─────────────────────────┘
-```
-
-- **background.js（service worker）**：`chrome.sidePanel.setOptions({ tabId, path, enabled })` 给每个 tab 绑定一个独立的侧边栏（= 一个 tab 一个 Agent 窗口）；处理 `mp:capture` 截图消息。
-- **sidepanel.js**：agent 循环（`runTurn`）、流式模型请求（SSE）、对话 UI、设置。每个侧边栏记下自己的 `tabId`，监听 `chrome.tabs.onActivated`：切走 tab → 停止本页正在跑的一轮（通知 content 取消 + 清蒙版）。
-- **content script**：五个文件按顺序注入：
-  1. `shared/tools-schema.js`：工具 schema（与 sidepanel 共用）
-  2. `content/dom.js`：深查询（穿透 shadow DOM / 同源 iframe）、`absRect`、`selectorOf`
-  3. `content/mask.js`：静态标注层（canvas，`pointer-events:none`）
-  4. `content/overlay.js`：引导蒙版层（DOM + CSS，busy 遮罩 / 聚光挖洞 / 标签 / 共享点击按钮 / 点击后变化观察）
-  5. `content/tools.js`：工具执行器（`guide` 与静态标注、元素收集与索引）
-  6. `content/main.js`：入口，初始化 + 消息路由
+- **src/background.js（service worker）**：`chrome.sidePanel.setOptions({ tabId, path: 'src/sidepanel.html', enabled })` 给每个 tab 绑定一个独立的侧边栏（= 一个 tab 一个 Agent 窗口）；处理 `mp:capture` 截图消息。
+- **src/sidepanel.js**：agent 循环（`runTurn`）、流式模型请求（SSE）、对话 UI、设置。每个侧边栏记下自己的 `tabId`，监听 `chrome.tabs.onActivated`：切走 tab → 停止本页正在跑的一轮（通知 content 取消 + 清蒙版）。
+- **content script**（`src/content/*`，按以下顺序注入）：
+  1. `src/shared/tools-schema.js`：工具 schema（与 sidepanel 共用）
+  2. `src/content/dom.js`：深查询（穿透 shadow DOM / 同源 iframe）、`absRect`、`selectorOf`
+  3. `src/content/mask.js`：静态标注层（canvas，`pointer-events:none`）
+  4. `src/content/overlay.js`：引导蒙版层（DOM + CSS，busy 遮罩 / 聚光挖洞 / 标签 / 共享点击按钮 / 点击后变化观察）
+  5. `src/content/tools.js`：工具执行器（`guide` 与静态标注、元素收集与索引）
+  6. `src/content/main.js`：入口，初始化 + 消息路由
 
 ## 消息协议（sidepanel ↔ content）
 
@@ -84,7 +71,7 @@ for step in steps:
 - 蒙版 DOM：`#maskpilot-ui`（全屏、`pointer-events:none`）内：dim、spot（`box-shadow: 0 0 0 9999px rgba(6,8,12,.52)` 挖洞）、四个 blocker（洞外拦截点击/滚轮，点空白抖动按钮）、tipbox（文字 + 按钮，自动避让视口边缘）。
 - 目标元素的位置用 `requestAnimationFrame` 跟随（滚动、重排）。
 
-## 工具清单（`shared/tools-schema.js`）
+## 工具清单（`src/shared/tools-schema.js`）
 
 - `guide`：步骤线引导（见上）
 - `list_elements`：视口内可交互元素（与 `<agent_status>` 的索引共用 `collect()`）
