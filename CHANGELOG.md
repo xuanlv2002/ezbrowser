@@ -20,6 +20,7 @@
 - **说明文档与架构图**：`docs/ARCHITECTURE.md` + 手绘风格 SVG（架构、Agent Loop、guide 生命周期、工具地图）；`dev/` 下提供引导测试页与 mock 侧边栏。
 
 ### 变更与修复
+- 标注层放到引导蒙版**之上**（canvas z-index 2147483644 → 2147483647）：之前 highlight / label 在蒙版下面，引导聚光的压暗罩盖在它们上面，圈框发灰、文字被压得看不清。canvas 是 `pointer-events:none`，不影响点击。
 - 切 tab 立即停止；引导点击打开新标签页并切过去时不误停（只有这一步确实点过才接管，`onActivated` 延后判定，先登记 `runTabId` 再等加载）。
 - 内容脚本幂等（manifest + `executeScript` 重试不会重置 `mask.js` 状态，修 `highlight` 报 `reading 'style'` null）。
 - 隐藏目标（如 `opacity:0` 的 `input[type=file]`）不列入元素清单；`guide` 聚光 / `highlight` 改打在它看得见的祖先容器上。

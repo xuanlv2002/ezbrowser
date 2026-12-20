@@ -130,7 +130,7 @@ ezbrowser 是一个纯前端的 Chrome MV3 扩展，没有后端：模型请求�
 | `list_elements` | `filter?`、`max?`（默认 60） | `{ ok, message }` | 视口内可交互元素索引；`<agent_status>` 已带，一般不用再调 |
 
 - 工具执行器在 `src/content/tools.js`；`drew`/`shot` 为 true 时 sidepanel 会在本轮工具执行完后附一张 `[自动截图]` 给模型核对。
-- 静态标注层是 `src/content/mask.js`（canvas，z-index 在引导蒙版之下）；引导蒙版是 `src/content/overlay.js`（DOM + CSS）。
+- 静态标注层是 `src/content/mask.js`（canvas，`pointer-events:none`，z-index 2147483647 在引导蒙版层 2147483646 之**上**：聚光靠 box-shadow 压暗洞外，标注若在蒙版下会发灰、文字看不见）；引导蒙版是 `src/content/overlay.js`（DOM + CSS）。注意：canvas 盖在上面但不吃点击，引导的标签/按钮仍在 canvas 下面（canvas 透明区域透出 DOM）；若标注恰好盖在标签上可能遮挡文字（属于叠加使用场景，偶尔出现）。
 
 ## 模型与设置
 

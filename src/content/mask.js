@@ -6,7 +6,10 @@
   // 幂等：内容脚本可能被注入两次（manifest 声明 + sidepanel 的 executeScript 重试）。
   // 重复执行会重置本闭包里的 canvas/ctx（变成 null）→ 之后 highlight 直接报“Cannot read properties of null (reading 'style')”。
   if (MP.Scene) return;
-  var Z = 2147483644; // 标注层在引导蒙版层（MP.Overlay）下面
+  // 标注层（highlight / arrow / label / zoom）必须在引导蒙版层（MP.Overlay，2147483646）之**上**：
+  // 引导的聚光是用 box-shadow 把洞外整片压暗的，若标注在蒙版下面，被压暗的圈框会发灰、文字也看不见。
+  // canvas 是 pointer-events:none，盖在上面不会挡任何点击。
+  var Z = 2147483647;
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
 
   var COLORS = {
